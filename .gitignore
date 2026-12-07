@@ -10,3 +10,6 @@ Thumbs.db
 # Local build output
 out/
 *.log
+
+# Sandbox runtime workspaces (created relative to the app working directory)
+sessions_mount_dir/
