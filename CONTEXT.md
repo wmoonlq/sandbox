@@ -107,6 +107,14 @@ mvn spring-boot:run
 - 同步接口：`/api/chat` 被停止时返回 409「对话已停止」
 - 边界：已执行的工具/命令不会回滚；被停止的轮次不会写入会话历史
 
+## 4.7 沙箱子 Agent（代码新增）
+
+- 主 agent（调度）不再直接持有 Python/Shell 工具，改为调用 `sandbox_task` 委派
+- `SandboxWorkerAgent`：独立 ReactAgent，只有 `RunPythonCodeTool` / `RunShellCommandTool`，instruction 限定只操作 `/workspace`
+- 直接调用：`POST /api/sandbox/chat`（`{"sessionId":"...","message":"..."}`），绕过主 agent，只跑沙箱 worker
+- 隔离：worker 没有 MCP 宿主机读取、没有 `host_shell`，只能碰容器
+- 代价：每次委派多一次模型调用（主 agent + worker）
+
 ## 5. 验证记录（2026-12-08）
 
 | 项 | 结果 |
@@ -120,6 +128,7 @@ mvn spring-boot:run
 | 容器↔宿主挂载 | `verify_dir` 出现在 `sessions_mount_dir\<id>\` |
 | 验证清理 | 测试会话/容器/挂载目录均已删除 |
 | 记忆压缩 | 临时实例（8099，触发 6 条/保留 2 条）5 轮对话触发：压缩 6 条为 66 字摘要，保留最近 2 条，后续对话正常 |
+| 沙箱子 agent | 主 agent 调用 `sandbox_task` 返回 338350；直连 `/api/sandbox/chat` 返回 `/workspace` 列表；容器随会话删除 |
 
 ## 6. Git 状态
 

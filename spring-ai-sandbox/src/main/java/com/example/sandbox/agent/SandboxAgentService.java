@@ -49,6 +49,7 @@ import org.springframework.stereotype.Service;
 
 import com.example.sandbox.config.SandboxProperties;
 import com.example.sandbox.tools.HostShellTools;
+import com.example.sandbox.tools.SandboxTaskTool;
 
 /**
  * One {@link BaseSandbox} + one {@link ReactAgent} per chat session.
@@ -84,15 +85,15 @@ public class SandboxAgentService {
 
     private static final String INSTRUCTION = """
             - 需要操作宿主机（Windows）上的进程、Docker、git、文件写入或执行任意命令时，使用 host_shell 工具（PowerShell）。
-              run_shell_command 只能在沙箱容器内执行，不能操作宿主机。
+            - 需要执行代码、命令、验证计算或生成可预览的网页时，调用 sandbox_task 工具，把任务委派给沙箱执行子 agent。
+              子 agent 只能操作容器内的 /workspace，不能操作宿主机。
             - 另外还有一组 filesystem_* 工具，可直接读取宿主机上的文件（默认只读，只允许访问配置的 HOST_FS_ROOT 目录）。
               用户询问宿主机文件、日志、配置或 /workspace 之外的内容时，优先用这些工具读取；不要用 Python/Shell 去猜测宿主机路径。
-            - 需要执行代码、验证计算或生成可预览的网页时，仍然使用沙箱内的 Python / Shell 工具。
-            你是运行在隔离沙箱容器中的 AI 助手。
+            你是调度智能体：负责理解用户、规划步骤，并把执行类任务委派给子 agent。
 
             工作方式：
-            - 需要计算、验证事实、处理文件或执行命令时，必须调用提供的工具（Python / Shell）后再给出结论，不要凭空编造执行结果。
-            - 沙箱的工作目录是 /workspace，可以在其中创建、读取、修改文件；Python 与 Shell 命令都以该目录为当前目录。
+            - 需要计算、验证事实、处理文件或执行命令时，必须调用 sandbox_task 委派给沙箱执行子 agent，再根据其真实返回作答，不要凭空编造执行结果。
+            - 沙箱的工作目录是 /workspace；子 agent 会在其中创建、读取、修改文件。
             - 工具返回错误时先分析错误原因并尝试修正；确实无法完成时如实说明，不要假装成功。
             - 除非用户明确要求执行破坏性命令（删除、格式化、清空），否则不要执行危险操作。
 
@@ -161,6 +162,35 @@ public class SandboxAgentService {
                 session.lastUsedAt = Instant.now();
 
                 return new ChatResult(session.id, text, System.currentTimeMillis() - started, session.sandboxId());
+            }
+            finally {
+                endTurn(session.id, control);
+            }
+        }
+    }
+
+    /**
+     * Run a task directly on the session's sandbox sub-agent, bypassing the
+     * main agent. Useful for scripts or for testing the sandbox worker alone.
+     */
+    public ChatResult sandboxChat(String requestedSessionId, String task) {
+        if (task == null || task.isBlank()) {
+            throw new IllegalArgumentException("task 不能为空");
+        }
+        String sessionId = normalizeSessionId(requestedSessionId);
+        Session session = sessions.computeIfAbsent(sessionId, this::createSession);
+        evictIfTooManySessions();
+
+        synchronized (session.lock) {
+            TurnControl control = beginTurn(session.id);
+            long started = System.currentTimeMillis();
+            try {
+                String answer = session.worker.run(task);
+                if (control.isStopped()) {
+                    throw new ChatStoppedException(session.id);
+                }
+                session.lastUsedAt = Instant.now();
+                return new ChatResult(session.id, answer, System.currentTimeMillis() - started, session.sandboxId());
             }
             finally {
                 endTurn(session.id, control);
@@ -354,9 +384,15 @@ public class SandboxAgentService {
                 .build();
         BaseSandbox sandbox = new BaseSandbox(sandboxService, properties.getUserId(), sessionId, fileSystemConfig);
 
+        // Dedicated sub-agent that only operates the sandbox (Python / Shell).
+        SandboxWorkerAgent worker = new SandboxWorkerAgent(sandbox, chatModel);
+
         List<ToolCallback> tools = new ArrayList<>();
-        tools.add(ToolkitInit.RunPythonCodeTool(sandbox));
-        tools.add(ToolkitInit.RunShellCommandTool(sandbox));
+        tools.addAll(List.of(MethodToolCallbackProvider.builder()
+                .toolObjects(new SandboxTaskTool(worker))
+                .build()
+                .getToolCallbacks()));
+        log.info("Registered sandbox_task tool (delegates to sandbox-worker)");
         // Host filesystem tools (read-only by default) served by the
         // @modelcontextprotocol/server-filesystem process over stdio.
         mcpToolCallbackProvider.ifAvailable(provider -> {
@@ -392,13 +428,13 @@ public class SandboxAgentService {
 
         ReactAgent agent = ReactAgent.builder()
                 .name("sandbox-agent")
-                .description("在隔离的 Docker 沙箱中执行 Python、Shell 与文件操作的助手")
+                .description("调度助手：宿主机命令、宿主机文件读取，以及把执行任务委派给沙箱子 agent")
                 .instruction(INSTRUCTION)
                 .model(chatModel)
                 .tools(tools)
                 .build();
 
-        return new Session(sessionId, sandbox, agent);
+        return new Session(sessionId, sandbox, agent, worker);
     }
 
     private void evictIfTooManySessions() {
@@ -697,6 +733,8 @@ public class SandboxAgentService {
 
         private final ReactAgent agent;
 
+        private final SandboxWorkerAgent worker;
+
         private final Instant createdAt = Instant.now();
 
         private final Object lock = new Object();
@@ -708,10 +746,11 @@ public class SandboxAgentService {
 
         private volatile Instant lastUsedAt = Instant.now();
 
-        private Session(String id, BaseSandbox sandbox, ReactAgent agent) {
+        private Session(String id, BaseSandbox sandbox, ReactAgent agent, SandboxWorkerAgent worker) {
             this.id = id;
             this.sandbox = sandbox;
             this.agent = agent;
+            this.worker = worker;
         }
 
         private String sandboxId() {

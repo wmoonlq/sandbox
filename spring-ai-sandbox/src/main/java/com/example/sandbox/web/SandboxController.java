@@ -76,6 +76,16 @@ public class SandboxController {
         return chatSseStreamer.stream(request.sessionId(), request.message());
     }
 
+    /**
+     * Direct access to the sandbox sub-agent: runs the task in the container
+     * without going through the main scheduling agent.
+     */
+    @PostMapping("/sandbox/chat")
+    public ChatResponse sandboxChat(@RequestBody ChatRequest request) {
+        ChatResult result = agentService.sandboxChat(request.sessionId(), request.message());
+        return new ChatResponse(result.sessionId(), result.answer(), result.elapsedMs(), result.sandboxId());
+    }
+
     @PostMapping("/sessions/{sessionId}/warmup")
     public WarmupResponse warmup(@PathVariable String sessionId) {
         ContainerModel info = agentService.warmup(sessionId);
