@@ -56,6 +56,27 @@
         .msg .bubble pre { background: #111827; color: #e5e7eb; padding: 10px 12px; border-radius: 10px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; margin: 8px 0; max-height: 380px; }
         .msg .bubble code { font-family: var(--mono); background: rgba(79, 70, 229, .08); padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
         .msg .bubble pre code { background: none; padding: 0; }
+        .msg .bubble h1, .msg .bubble h2, .msg .bubble h3,
+        .msg .bubble h4, .msg .bubble h5, .msg .bubble h6 { margin: 14px 0 8px; line-height: 1.35; }
+        .msg .bubble h1 { font-size: 18px; }
+        .msg .bubble h2 { font-size: 16px; }
+        .msg .bubble h3 { font-size: 15px; }
+        .msg .bubble ul, .msg .bubble ol { margin: 8px 0; padding-left: 22px; }
+        .msg .bubble li { margin: 3px 0; }
+        .msg .bubble blockquote { margin: 10px 0; padding: 8px 12px; border-left: 3px solid #c7cbfa; background: #f7f8ff; color: #4b5563; }
+        .msg .bubble hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+        .msg .bubble a { color: var(--accent); }
+        .msg .bubble .table-wrap { margin: 10px 0; overflow-x: auto; }
+        .msg .bubble table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        .msg .bubble th, .msg .bubble td { border: 1px solid var(--line); padding: 6px 9px; vertical-align: top; }
+        .msg .bubble th { background: #f0f2f8; font-weight: 600; white-space: nowrap; }
+        .msg .bubble tbody tr:nth-child(even) td { background: #fafbfe; }
+        .code-block { margin: 10px 0; border-radius: 10px; overflow: hidden; background: #111827; }
+        .code-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 10px; background: #1f2937; color: #9ca3af; font-size: 11px; }
+        .code-lang { font-family: var(--mono); }
+        .code-copy { padding: 2px 8px; font-size: 11px; color: #d1d5db; background: transparent; border: 1px solid #374151; border-radius: 6px; }
+        .code-copy:hover { color: #fff; border-color: #6b7280; }
+        .code-block pre { margin: 0; border-radius: 0; }
         .msg.user { align-self: flex-end; flex-direction: row-reverse; }
         .msg.user .bubble { background: var(--accent); color: #fff; border-color: transparent; }
         .msg.user .bubble code { background: rgba(255, 255, 255, .18); }
@@ -436,26 +457,178 @@
     }
 
     function renderMarkdown(text, streaming) {
-        const blocks = [];
-        let html = escapeHtml(text);
-        html = html.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_, code) => {
-            blocks.push('<pre><code>' + code.replace(/\n+$/, '') + '</code></pre>');
-            return '\u0000' + (blocks.length - 1) + '\u0000';
-        });
-        if (streaming) {
-            html = html.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*)$/, (_, code) => {
-                blocks.push('<pre><code>' + code + '</code></pre>');
-                return '\u0000' + (blocks.length - 1) + '\u0000';
+        const source = String(text ?? '').replace(/\r\n/g, '\n');
+        const codeBlocks = [];
+        const withoutCode = source.replace(/```([a-zA-Z0-9_+.#-]*)[ \t]*\n?([\s\S]*?)(```|$)/g,
+            (_, lang, code) => {
+                codeBlocks.push({ lang: lang || '', code: code.replace(/\n$/, '') });
+                return '\u0000' + (codeBlocks.length - 1) + '\u0000';
             });
+
+        const lines = withoutCode.split('\n');
+        const output = [];
+        let index = 0;
+        while (index < lines.length) {
+            const line = lines[index];
+            const trimmed = line.trim();
+            if (!trimmed) { index++; continue; }
+
+            if (/^\u0000\d+\u0000$/.test(trimmed)) {
+                output.push(trimmed);
+                index++;
+                continue;
+            }
+
+            const heading = trimmed.match(/^(#{1,6})\s+(.*)$/);
+            if (heading) {
+                const level = heading[1].length;
+                output.push('<h' + level + '>' + inlineMarkdown(heading[2]) + '</h' + level + '>');
+                index++;
+                continue;
+            }
+
+            if (/^(\*{3,}|-{3,}|_{3,})$/.test(trimmed)) {
+                output.push('<hr>');
+                index++;
+                continue;
+            }
+
+            if (trimmed.includes('|') && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+                const header = splitTableRow(trimmed);
+                const separator = splitTableRow(lines[index + 1]);
+                index += 2;
+                const rows = [];
+                while (index < lines.length && lines[index].includes('|') && lines[index].trim()) {
+                    rows.push(splitTableRow(lines[index]));
+                    index++;
+                }
+                output.push(renderTable(header, separator, rows));
+                continue;
+            }
+
+            if (trimmed.startsWith('>')) {
+                const quote = [];
+                while (index < lines.length && lines[index].trim().startsWith('>')) {
+                    quote.push(lines[index].trim().replace(/^>\s?/, ''));
+                    index++;
+                }
+                output.push('<blockquote>' + inlineMarkdown(quote.join('\n')).replace(/\n/g, '<br>') + '</blockquote>');
+                continue;
+            }
+
+            if (/^\s*[-*+]\s+/.test(line)) {
+                const items = [];
+                while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
+                    items.push(lines[index].replace(/^\s*[-*+]\s+/, ''));
+                    index++;
+                }
+                output.push('<ul>' + items.map((item) => '<li>' + inlineMarkdown(item) + '</li>').join('') + '</ul>');
+                continue;
+            }
+
+            if (/^\s*\d+[.)]\s+/.test(line)) {
+                const items = [];
+                while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
+                    items.push(lines[index].replace(/^\s*\d+[.)]\s+/, ''));
+                    index++;
+                }
+                output.push('<ol>' + items.map((item) => '<li>' + inlineMarkdown(item) + '</li>').join('') + '</ol>');
+                continue;
+            }
+
+            const paragraph = [];
+            while (index < lines.length && lines[index].trim()
+                    && !/^\u0000\d+\u0000$/.test(lines[index].trim())
+                    && !/^(#{1,6})\s+/.test(lines[index].trim())
+                    && !/^\s*[-*+]\s+/.test(lines[index])
+                    && !/^\s*\d+[.)]\s+/.test(lines[index])
+                    && !lines[index].trim().startsWith('>')
+                    && !/^(\*{3,}|-{3,}|_{3,})$/.test(lines[index].trim())
+                    && !(lines[index].includes('|') && index + 1 < lines.length && isTableSeparator(lines[index + 1]))) {
+                paragraph.push(lines[index]);
+                index++;
+            }
+            if (paragraph.length) {
+                output.push('<p>' + inlineMarkdown(paragraph.join('\n')).replace(/\n/g, '<br>') + '</p>');
+            } else {
+                index++;
+            }
         }
-        html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-        html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-        html = html.split(/\n{2,}/).map((p) => '<p>' + p.replace(/\n/g, '<br>') + '</p>').join('');
-        html = html.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
+
+        let html = output.join('');
+        html = html.replace(/\u0000(\d+)\u0000/g, (_, codeIndex) => {
+            const block = codeBlocks[Number(codeIndex)];
+            const lang = block.lang ? escapeHtml(block.lang) : 'code';
+            return '<div class="code-block"><div class="code-head"><span class="code-lang">' + lang
+                + '</span><button class="code-copy" type="button">复制</button></div>'
+                + '<pre><code>' + escapeHtml(block.code) + '</code></pre></div>';
+        });
         if (streaming) {
             html += '<span class="caret"></span>';
         }
         return html || '';
+    }
+
+    function inlineMarkdown(text) {
+        let html = escapeHtml(String(text ?? ''));
+        const codes = [];
+        html = html.replace(/`([^`]+)`/g, (_, code) => {
+            codes.push('<code>' + code + '</code>');
+            return '\u0001' + (codes.length - 1) + '\u0001';
+        });
+        html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        html = html.replace(/~~(.+?)~~/g, '<del>$1</del>');
+        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+            '<a href="$2" target="_blank" rel="noopener">$1</a>');
+        html = html.replace(/\u0001(\d+)\u0001/g, (_, index) => codes[Number(index)]);
+        return html;
+    }
+
+    function splitTableRow(line) {
+        let text = line.trim();
+        if (text.startsWith('|')) text = text.slice(1);
+        if (text.endsWith('|')) text = text.slice(0, -1);
+        const cells = text.split('|').map((cell) => cell.trim());
+        // Keep a leading empty cell (models sometimes emit "|| a | b |"),
+        // but drop the trailing pipe artifact.
+        while (cells.length && cells[cells.length - 1] === '') cells.pop();
+        return cells;
+    }
+
+    function isTableSeparator(line) {
+        if (!line || !line.includes('-')) return false;
+        const cells = splitTableRow(line);
+        return cells.length > 0 && cells.every((cell) => /^:?-{1,}:?$/.test(cell));
+    }
+
+    function tableAlign(cell) {
+        const left = cell.startsWith(':');
+        const right = cell.endsWith(':');
+        if (left && right) return 'center';
+        if (right) return 'right';
+        if (left) return 'left';
+        return '';
+    }
+
+    function renderTable(header, separator, rows) {
+        const columns = Math.max(header.length, separator.length, ...rows.map((row) => row.length));
+        const aligns = separator.map(tableAlign);
+        let html = '<div class="table-wrap"><table><thead><tr>';
+        for (let index = 0; index < columns; index++) {
+            html += '<th' + (aligns[index] ? ' style="text-align:' + aligns[index] + '"' : '') + '>'
+                + inlineMarkdown(header[index] || '') + '</th>';
+        }
+        html += '</tr></thead><tbody>';
+        rows.forEach((row) => {
+            html += '<tr>';
+            for (let index = 0; index < columns; index++) {
+                html += '<td' + (aligns[index] ? ' style="text-align:' + aligns[index] + '"' : '') + '>'
+                    + inlineMarkdown(row[index] || '') + '</td>';
+            }
+            html += '</tr>';
+        });
+        html += '</tbody></table></div>';
+        return html;
     }
 
     function addMessage(role, content, meta) {
@@ -950,6 +1123,33 @@
     el('send').addEventListener('click', () => send());
     el('stop').addEventListener('click', stopChat);
     el('newChat').addEventListener('click', newConversation);
+    messagesEl.addEventListener('click', (event) => {
+        const button = event.target.closest('.code-copy');
+        if (!button) return;
+        const code = button.closest('.code-block') && button.closest('.code-block').querySelector('code');
+        if (!code) return;
+        const text = code.textContent;
+        const done = () => {
+            button.textContent = '已复制';
+            setTimeout(() => { button.textContent = '复制'; }, 1200);
+        };
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(done).catch(() => copyFallback(text, done));
+        } else {
+            copyFallback(text, done);
+        }
+    });
+
+    function copyFallback(text, done) {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand('copy'); done(); } catch (err) { /* ignore */ }
+        area.remove();
+    }
     el('warmup').addEventListener('click', warmup);
     el('reset').addEventListener('click', reset);
     el('refreshFiles').addEventListener('click', loadFiles);
