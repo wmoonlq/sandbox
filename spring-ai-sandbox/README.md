@@ -91,6 +91,17 @@ docker info --format '{{.ServerVersion}}'
 - 前提：本机装有 Node.js（`npx` 可用），首次启动会自动下载 MCP 服务器包；
 - 要开放写入，需修改 `SandboxAgentService` 中 `HOST_FS_READ_TOOLS` 白名单（模型将获得该目录下的写权限，风险自负）。
 
+## 4.2 会话记忆压缩
+
+会话历史超过 `compression-trigger-messages`（默认 24 条）时，应用会先让同一个 ChatModel 把较早的消息压缩成一段摘要（默认不超过 600 字），只保留最近 `keep-recent-messages`（默认 6 条）原文；后续每轮把摘要作为 SystemMessage 注入。压缩失败时自动退化为原来的硬截断。
+
+| 配置 | 默认值 | 说明 |
+|---|---|---|
+| `app.sandbox.memory-compression-enabled` | `true` | 开关 |
+| `app.sandbox.compression-trigger-messages` | `24` | 超过该条数触发压缩 |
+| `app.sandbox.keep-recent-messages` | `6` | 压缩后保留的最近消息数 |
+| `app.sandbox.summary-max-chars` | `600` | 摘要长度上限 |
+
 ## 5. 启动
 
 ```powershell

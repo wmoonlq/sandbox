@@ -46,6 +46,18 @@ public class SandboxProperties {
     /** Number of chat messages kept as conversation memory per session. */
     private int maxHistoryMessages = 20;
 
+    /** Whether older conversation history is summarized instead of silently dropped. */
+    private boolean memoryCompressionEnabled = true;
+
+    /** History size that triggers memory compression. */
+    private int compressionTriggerMessages = 24;
+
+    /** Number of recent messages kept verbatim after compression. */
+    private int keepRecentMessages = 6;
+
+    /** Upper bound of the generated memory summary, in characters. */
+    private int summaryMaxChars = 600;
+
     public String getUserId() {
         return userId;
     }
@@ -116,5 +128,37 @@ public class SandboxProperties {
 
     public void setMaxHistoryMessages(int maxHistoryMessages) {
         this.maxHistoryMessages = maxHistoryMessages;
+    }
+
+    public boolean isMemoryCompressionEnabled() {
+        return memoryCompressionEnabled;
+    }
+
+    public void setMemoryCompressionEnabled(boolean memoryCompressionEnabled) {
+        this.memoryCompressionEnabled = memoryCompressionEnabled;
+    }
+
+    public int getCompressionTriggerMessages() {
+        return compressionTriggerMessages;
+    }
+
+    public void setCompressionTriggerMessages(int compressionTriggerMessages) {
+        this.compressionTriggerMessages = compressionTriggerMessages;
+    }
+
+    public int getKeepRecentMessages() {
+        return keepRecentMessages;
+    }
+
+    public void setKeepRecentMessages(int keepRecentMessages) {
+        this.keepRecentMessages = keepRecentMessages;
+    }
+
+    public int getSummaryMaxChars() {
+        return summaryMaxChars;
+    }
+
+    public void setSummaryMaxChars(int summaryMaxChars) {
+        this.summaryMaxChars = summaryMaxChars;
     }
 }

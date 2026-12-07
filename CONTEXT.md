@@ -74,13 +74,21 @@ mvn spring-boot:run
 要开放写入：修改 `HOST_FS_READ_TOOLS` 白名单（风险自负，等于模型可改该目录下任意文件）。
 
 ### 4.3 已知坑
-
 - MCP 工具名可能带前缀（如 `filesystem_read_text_file`），白名单用后缀匹配
 - 首次初始化慢：npx 下载/解析包；缓存位于 `D:\nvm\nvm\node_cache\_npx\a3241bba59c344f5`
 - 宿主机 `E:\AICoding` 与沙箱 `/workspace` 是两套视图：
   - `/workspace` ↔ 宿主 `<应用工作目录>\sessions_mount_dir\<随机ID>\`
   - 宿主机建目录不会出现在沙箱，反之亦然
 - 应用当前从 `E:\AICoding\sandbox` 启动，所以运行期目录在仓库根 `sessions_mount_dir\`（已 gitignore）
+
+## 4.4 会话记忆压缩（代码新增）
+
+- 触发：单会话历史超过 `compression-trigger-messages`（默认 24 条）
+- 动作：把较早消息交给同一个 ChatModel 压缩成摘要（`summary-max-chars` 默认 600 字），只保留最近 `keep-recent-messages`（默认 6 条）原文
+- 注入：后续每轮把摘要作为 SystemMessage 放在历史前面
+- 降级：压缩关闭或失败时回退到 `max-history-messages` 硬截断
+- 可观测：`/api/sessions` 返回 `memorySummaryChars`
+- 配置：`application.yml` 的 `app.sandbox.memory-compression-enabled` / `compression-trigger-messages` / `keep-recent-messages` / `summary-max-chars`
 
 ## 5. 验证记录（2026-12-08）
 
@@ -94,6 +102,7 @@ mvn spring-boot:run
 | 沙箱执行 | `mkdir -p /workspace/verify_dir && pwd && ls -la`，返回码 0，16.7s |
 | 容器↔宿主挂载 | `verify_dir` 出现在 `sessions_mount_dir\<id>\` |
 | 验证清理 | 测试会话/容器/挂载目录均已删除 |
+| 记忆压缩 | 临时实例（8099，触发 6 条/保留 2 条）5 轮对话触发：压缩 6 条为 66 字摘要，保留最近 2 条，后续对话正常 |
 
 ## 6. Git 状态
 

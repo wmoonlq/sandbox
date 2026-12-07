@@ -48,6 +48,10 @@ app:
     max-sessions: 4
     session-ttl: 30m
     max-history-messages: 20
+    memory-compression-enabled: true
+    compression-trigger-messages: 24
+    keep-recent-messages: 6
+    summary-max-chars: 600
     cleanup-interval-ms: 60000
 
 management:

@@ -33,9 +33,12 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
@@ -125,8 +128,7 @@ public class SandboxAgentService {
 
         synchronized (session.lock) {
             long started = System.currentTimeMillis();
-            List<Message> messages = new ArrayList<>(session.history);
-            messages.add(new UserMessage(message));
+            List<Message> messages = promptMessages(session, message);
 
             AssistantMessage answer;
             try {
@@ -139,7 +141,7 @@ public class SandboxAgentService {
             String text = answer == null || answer.getText() == null ? "" : answer.getText();
             session.history.addLast(new UserMessage(message));
             session.history.addLast(new AssistantMessage(text));
-            trimHistory(session);
+            compressHistory(session);
             session.lastUsedAt = Instant.now();
 
             return new ChatResult(session.id, text, System.currentTimeMillis() - started, session.sandboxId());
@@ -162,8 +164,7 @@ public class SandboxAgentService {
 
         synchronized (session.lock) {
             long started = System.currentTimeMillis();
-            List<Message> messages = new ArrayList<>(session.history);
-            messages.add(new UserMessage(message));
+            List<Message> messages = promptMessages(session, message);
 
             handler.onSession(session.id);
 
@@ -184,7 +185,7 @@ public class SandboxAgentService {
             String text = answer.toString();
             session.history.addLast(new UserMessage(message));
             session.history.addLast(new AssistantMessage(text));
-            trimHistory(session);
+            compressHistory(session);
             session.lastUsedAt = Instant.now();
 
             ChatResult result = new ChatResult(session.id, text, System.currentTimeMillis() - started,
@@ -362,6 +363,91 @@ public class SandboxAgentService {
         }
     }
 
+    /**
+     * Build the message list for one turn: optional compressed memory first,
+     * then the recent conversation, then the new user message.
+     */
+    private List<Message> promptMessages(Session session, String message) {
+        List<Message> messages = new ArrayList<>();
+        if (session.summary != null && !session.summary.isBlank()) {
+            messages.add(new SystemMessage("以下是本次会话较早内容的压缩记忆，用于保持上下文连贯：\n" + session.summary));
+        }
+        messages.addAll(session.history);
+        messages.add(new UserMessage(message));
+        return messages;
+    }
+
+    /**
+     * Compress older history into a summary once the conversation grows past the
+     * configured trigger, keeping only the most recent messages verbatim. Falls
+     * back to plain trimming when compression is disabled or fails.
+     */
+    private void compressHistory(Session session) {
+        if (!properties.isMemoryCompressionEnabled()) {
+            trimHistory(session);
+            return;
+        }
+        int keep = Math.max(2, properties.getKeepRecentMessages());
+        int trigger = Math.max(keep + 2, properties.getCompressionTriggerMessages());
+        if (session.history.size() <= trigger) {
+            return;
+        }
+        int compressCount = session.history.size() - keep;
+        List<Message> older = new ArrayList<>(session.history).subList(0, compressCount);
+        try {
+            String summary = summarize(session.summary, older);
+            session.summary = summary;
+            for (int i = 0; i < compressCount; i++) {
+                session.history.removeFirst();
+            }
+            log.info("Compressed {} message(s) into session memory ({} chars) for {}", compressCount, summary.length(),
+                    session.id);
+        }
+        catch (Exception ex) {
+            log.warn("Memory compression failed for session {}: {}", session.id, ex.getMessage());
+            trimHistory(session);
+        }
+    }
+
+    /**
+     * Ask the chat model to fold the previous summary and the older messages
+     * into one compact memory block.
+     */
+    private String summarize(String previousSummary, List<Message> messages) {
+        StringBuilder transcript = new StringBuilder();
+        if (previousSummary != null && !previousSummary.isBlank()) {
+            transcript.append("已有压缩记忆：\n").append(previousSummary).append("\n\n");
+        }
+        transcript.append("新增对话：\n");
+        for (Message message : messages) {
+            transcript.append(messageText(message)).append('\n');
+        }
+
+        int maxChars = Math.max(100, properties.getSummaryMaxChars());
+        String system = "你是会话记忆压缩器。把给定的对话压缩成一段可以继续对话的记忆，保留：用户目标、关键事实与数字、"
+                + "已做的决定、文件路径或命令、未完成事项。不要编造，不要添加评论。"
+                + "只输出压缩后的记忆正文，不超过 " + maxChars + " 个字符。";
+        ChatResponse response = chatModel.call(new Prompt(List.of(new SystemMessage(system),
+                new UserMessage(transcript.toString()))));
+        String text = response == null || response.getResult() == null || response.getResult().getOutput() == null
+                ? null : response.getResult().getOutput().getText();
+        if (text == null || text.isBlank()) {
+            throw new IllegalStateException("empty summary");
+        }
+        text = text.trim();
+        return text.length() <= maxChars ? text : text.substring(0, maxChars);
+    }
+
+    private static String messageText(Message message) {
+        if (message instanceof UserMessage user) {
+            return "用户: " + user.getText();
+        }
+        if (message instanceof AssistantMessage assistant) {
+            return "助手: " + assistant.getText();
+        }
+        return "消息: " + message;
+    }
+
     private void handleStreamingOutput(StreamingOutput<?> streaming, StringBuilder answer,
             Set<String> announcedToolCalls, ChatStreamHandler handler) {
         OutputType type = streaming.getOutputType();
@@ -527,6 +613,9 @@ public class SandboxAgentService {
 
         private final Deque<Message> history = new ArrayDeque<>();
 
+        /** Compressed memory of messages that are no longer kept verbatim. */
+        private volatile String summary = "";
+
         private volatile Instant lastUsedAt = Instant.now();
 
         private Session(String id, BaseSandbox sandbox, ReactAgent agent) {
@@ -542,7 +631,7 @@ public class SandboxAgentService {
         private SessionView toView(ContainerModel info) {
             return new SessionView(id, createdAt, lastUsedAt, sandbox.getSandboxId(),
                     info == null ? null : info.getContainerName(), info == null ? null : info.getBaseUrl(),
-                    sandbox.getSandboxId() != null, history.size());
+                    sandbox.getSandboxId() != null, history.size(), summary.length());
         }
     }
 }

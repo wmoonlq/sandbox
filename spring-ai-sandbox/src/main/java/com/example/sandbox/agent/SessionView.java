@@ -13,5 +13,6 @@ public record SessionView(
         String containerName,
         String sandboxBaseUrl,
         boolean containerReady,
-        int historyMessages) {
+        int historyMessages,
+        int memorySummaryChars) {
 }
