@@ -90,6 +90,15 @@ mvn spring-boot:run
 - 可观测：`/api/sessions` 返回 `memorySummaryChars`
 - 配置：`application.yml` 的 `app.sandbox.memory-compression-enabled` / `compression-trigger-messages` / `keep-recent-messages` / `summary-max-chars`
 
+## 4.5 宿主机命令执行（host_shell，代码新增）
+
+- 工具：`host_shell(command, timeoutSeconds)`，用 PowerShell 在宿主机执行（不是容器）
+- 命令通过 `-EncodedCommand`（UTF-16LE base64）传入，避开 PowerShell 5.1 原生参数解析 bug（如 `docker ps --format "{{.Names}}"` 被拆成 `-inputFormat`）
+- 工作目录：`app.sandbox.host-shell.working-dir`（默认 `HOST_FS_ROOT`）
+- 超时：默认 60s；输出截断 20000 字符；返回 exit code + 合并输出
+- 危险命令：默认拦截 format/diskpart/shutdown/wsl --unregister/rm -rf //docker prune/docker compose down -v/git clean -x/git reset --hard；`allow-destructive=true` 放行
+- 注意：拥有当前用户权限，无逐次确认弹窗，不是安全沙箱
+
 ## 5. 验证记录（2026-12-08）
 
 | 项 | 结果 |

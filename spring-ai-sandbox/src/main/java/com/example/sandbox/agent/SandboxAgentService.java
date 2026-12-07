@@ -41,11 +41,13 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.example.sandbox.config.SandboxProperties;
+import com.example.sandbox.tools.HostShellTools;
 
 /**
  * One {@link BaseSandbox} + one {@link ReactAgent} per chat session.
@@ -80,6 +82,8 @@ public class SandboxAgentService {
             "get_file_info", "list_allowed_directories");
 
     private static final String INSTRUCTION = """
+            - 需要操作宿主机（Windows）上的进程、Docker、git、文件写入或执行任意命令时，使用 host_shell 工具（PowerShell）。
+              run_shell_command 只能在沙箱容器内执行，不能操作宿主机。
             - 另外还有一组 filesystem_* 工具，可直接读取宿主机上的文件（默认只读，只允许访问配置的 HOST_FS_ROOT 目录）。
               用户询问宿主机文件、日志、配置或 /workspace 之外的内容时，优先用这些工具读取；不要用 Python/Shell 去猜测宿主机路径。
             - 需要执行代码、验证计算或生成可预览的网页时，仍然使用沙箱内的 Python / Shell 工具。
@@ -326,6 +330,16 @@ public class SandboxAgentService {
                 log.warn("Host filesystem MCP tools unavailable: {}", ex.getMessage());
             }
         });
+        // Host shell: run PowerShell commands on the Windows host (like a coding agent terminal).
+        if (properties.getHostShell().isEnabled()) {
+            HostShellTools hostShellTools = new HostShellTools(properties.getHostShell());
+            tools.addAll(List.of(MethodToolCallbackProvider.builder()
+                    .toolObjects(hostShellTools)
+                    .build()
+                    .getToolCallbacks()));
+            log.info("Registered host_shell tool (cwd={}, allowDestructive={})",
+                    properties.getHostShell().getWorkingDir(), properties.getHostShell().isAllowDestructive());
+        }
         // NOTE: ToolkitInit 的文件工具（ReadFileTool/WriteFileTool/...）只支持
         // FilesystemSandbox，挂在 BaseSandbox 上会返回 "Only FilesystemSandbox supported"。
         // BaseSandbox 需要读写文件时用 Python 或 shell 命令（cat/ls/echo >）即可。

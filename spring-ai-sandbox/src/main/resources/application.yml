@@ -52,6 +52,13 @@ app:
     compression-trigger-messages: 24
     keep-recent-messages: 6
     summary-max-chars: 600
+    host-shell:
+      enabled: true
+      working-dir: ${HOST_FS_ROOT:E:/AICoding}
+      timeout-seconds: 60
+      max-output-chars: 20000
+      # true = allow format/diskpart/shutdown/docker prune/... (use with care)
+      allow-destructive: false
     cleanup-interval-ms: 60000
 
 management:

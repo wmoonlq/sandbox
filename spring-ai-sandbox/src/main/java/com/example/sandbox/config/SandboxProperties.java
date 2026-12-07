@@ -161,4 +161,73 @@ public class SandboxProperties {
     public void setSummaryMaxChars(int summaryMaxChars) {
         this.summaryMaxChars = summaryMaxChars;
     }
+
+    /** Host-side shell tool settings (runs on the Windows host, not in the sandbox). */
+    private HostShell hostShell = new HostShell();
+
+    public HostShell getHostShell() {
+        return hostShell;
+    }
+
+    public void setHostShell(HostShell hostShell) {
+        this.hostShell = hostShell;
+    }
+
+    public static class HostShell {
+
+        /** Whether the host_shell tool is exposed to the agent. */
+        private boolean enabled = true;
+
+        /** Working directory for host commands; empty = current JVM directory. */
+        private String workingDir = "";
+
+        /** Default command timeout in seconds. */
+        private int timeoutSeconds = 60;
+
+        /** Maximum characters of command output returned to the model. */
+        private int maxOutputChars = 20000;
+
+        /** Allow commands that match the destructive-pattern blocklist. */
+        private boolean allowDestructive = false;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getWorkingDir() {
+            return workingDir;
+        }
+
+        public void setWorkingDir(String workingDir) {
+            this.workingDir = workingDir;
+        }
+
+        public int getTimeoutSeconds() {
+            return timeoutSeconds;
+        }
+
+        public void setTimeoutSeconds(int timeoutSeconds) {
+            this.timeoutSeconds = timeoutSeconds;
+        }
+
+        public int getMaxOutputChars() {
+            return maxOutputChars;
+        }
+
+        public void setMaxOutputChars(int maxOutputChars) {
+            this.maxOutputChars = maxOutputChars;
+        }
+
+        public boolean isAllowDestructive() {
+            return allowDestructive;
+        }
+
+        public void setAllowDestructive(boolean allowDestructive) {
+            this.allowDestructive = allowDestructive;
+        }
+    }
 }

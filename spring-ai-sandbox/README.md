@@ -102,6 +102,20 @@ docker info --format '{{.ServerVersion}}'
 | `app.sandbox.keep-recent-messages` | `6` | 压缩后保留的最近消息数 |
 | `app.sandbox.summary-max-chars` | `600` | 摘要长度上限 |
 
+## 4.3 宿主机命令执行（host_shell）
+
+默认开启，在 Windows 宿主上以 PowerShell 执行命令（不是沙箱容器内），用于 Docker、git、进程、文件写入等场景。
+
+| 配置 | 默认值 | 说明 |
+|---|---|---|
+| `app.sandbox.host-shell.enabled` | `true` | 开关 |
+| `app.sandbox.host-shell.working-dir` | `HOST_FS_ROOT`（默认 `E:/AICoding`） | 命令工作目录 |
+| `app.sandbox.host-shell.timeout-seconds` | `60` | 超时 |
+| `app.sandbox.host-shell.max-output-chars` | `20000` | 输出截断 |
+| `app.sandbox.host-shell.allow-destructive` | `false` | 是否放行危险命令（format/diskpart/shutdown/docker prune 等） |
+
+注意：`host_shell` 拥有当前用户权限，且没有逐次确认弹窗；危险命令默认被正则拦截，但这不是安全沙箱。
+
 ## 5. 启动
 
 ```powershell
