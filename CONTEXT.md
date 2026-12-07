@@ -140,6 +140,13 @@ mvn spring-boot:run
 - 子 agent instruction 会附带挂载清单，提示优先使用这些路径
 - `rw` 等于把宿主机目录写权限交给沙箱，按需开启
 
+## 4.11 会话隔离修复（2026-12-08）
+
+- 活跃 sessionId 从 localStorage 改为 sessionStorage：每个标签页独立，避免多标签共用同一会话导致消息混在一起
+- 同一 session 并发请求返回 409（`SessionBusyException`），不再排队进同一段历史
+- 旧 SSE 连接关闭（onCompletion/onError）不再调用 `stop`，避免刚结束的流误停下一轮
+- 对话卡片/消息仍存 localStorage，跨标签共享；`storage` 事件用于同步卡片列表
+
 ## 5. 验证记录（2026-12-08）
 
 | 项 | 结果 |

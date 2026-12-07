@@ -137,8 +137,11 @@ public class SandboxAgentService {
         Session session = sessions.computeIfAbsent(sessionId, this::createSession);
         evictIfTooManySessions();
 
+        if (session.busy.get()) {
+            throw new SessionBusyException(session.id);
+        }
         synchronized (session.lock) {
-            TurnControl control = beginTurn(session.id);
+            TurnControl control = beginTurn(session);
             long started = System.currentTimeMillis();
             try {
                 List<Message> messages = promptMessages(session, message);
@@ -166,7 +169,7 @@ public class SandboxAgentService {
                 return new ChatResult(session.id, text, System.currentTimeMillis() - started, session.sandboxId());
             }
             finally {
-                endTurn(session.id, control);
+                endTurn(session, control);
             }
         }
     }
@@ -183,8 +186,11 @@ public class SandboxAgentService {
         Session session = sessions.computeIfAbsent(sessionId, this::createSession);
         evictIfTooManySessions();
 
+        if (session.busy.get()) {
+            throw new SessionBusyException(session.id);
+        }
         synchronized (session.lock) {
-            TurnControl control = beginTurn(session.id);
+            TurnControl control = beginTurn(session);
             long started = System.currentTimeMillis();
             try {
                 String answer = session.worker.run(task);
@@ -195,7 +201,7 @@ public class SandboxAgentService {
                 return new ChatResult(session.id, answer, System.currentTimeMillis() - started, session.sandboxId());
             }
             finally {
-                endTurn(session.id, control);
+                endTurn(session, control);
             }
         }
     }
@@ -214,8 +220,11 @@ public class SandboxAgentService {
         Session session = sessions.computeIfAbsent(sessionId, this::createSession);
         evictIfTooManySessions();
 
+        if (session.busy.get()) {
+            throw new SessionBusyException(session.id);
+        }
         synchronized (session.lock) {
-            TurnControl control = beginTurn(session.id);
+            TurnControl control = beginTurn(session);
             long started = System.currentTimeMillis();
             try {
                 List<Message> messages = promptMessages(session, message);
@@ -256,7 +265,7 @@ public class SandboxAgentService {
                 handler.onDone(result, listFiles(session));
             }
             finally {
-                endTurn(session.id, control);
+                endTurn(session, control);
             }
         }
     }
@@ -484,14 +493,18 @@ public class SandboxAgentService {
         }
     }
 
-    private TurnControl beginTurn(String sessionId) {
+    private TurnControl beginTurn(Session session) {
+        if (!session.busy.compareAndSet(false, true)) {
+            throw new SessionBusyException(session.id);
+        }
         TurnControl control = new TurnControl(Thread.currentThread());
-        activeTurns.put(sessionId, control);
+        activeTurns.put(session.id, control);
         return control;
     }
 
-    private void endTurn(String sessionId, TurnControl control) {
-        activeTurns.remove(sessionId, control);
+    private void endTurn(Session session, TurnControl control) {
+        activeTurns.remove(session.id, control);
+        session.busy.set(false);
     }
 
     /**
@@ -765,6 +778,9 @@ public class SandboxAgentService {
         private final Object lock = new Object();
 
         private final Deque<Message> history = new ArrayDeque<>();
+
+        /** Guards against two clients running turns on the same session. */
+        private final AtomicBoolean busy = new AtomicBoolean(false);
 
         /** Compressed memory of messages that are no longer kept verbatim. */
         private volatile String summary = "";

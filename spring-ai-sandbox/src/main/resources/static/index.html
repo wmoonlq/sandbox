@@ -282,8 +282,8 @@
     function rememberSession(sessionId) {
         state.sessionId = sessionId;
         try {
-            if (sessionId) localStorage.setItem(STORAGE_KEY, sessionId);
-            else localStorage.removeItem(STORAGE_KEY);
+            if (sessionId) sessionStorage.setItem(STORAGE_KEY, sessionId);
+            else sessionStorage.removeItem(STORAGE_KEY);
         } catch (err) { /* storage may be disabled */ }
         el('sessionId').textContent = sessionId || '未开始';
     }
@@ -1173,11 +1173,8 @@
     loadConversations();
     let initialSession = null;
     try {
-        initialSession = localStorage.getItem(STORAGE_KEY);
+        initialSession = sessionStorage.getItem(STORAGE_KEY);
     } catch (err) { /* storage may be disabled */ }
-    if (!initialSession && state.conversations.length) {
-        initialSession = state.conversations[0].sessionId;
-    }
     if (initialSession) {
         state.sessionId = initialSession;
         rememberSession(initialSession);
@@ -1188,6 +1185,11 @@
         addMessage('assistant', '你好，我是运行在 Docker 沙箱里的智能体。\n\n我可以用 **Python / Shell / 文件工具** 实际执行任务，回答会**流式输出**；我在 `/workspace` 里生成的网页会出现在右侧「工作区」，点 **运行** 就能直接预览。');
     }
     renderConversations();
+    window.addEventListener('storage', (event) => {
+        if (event.key !== CONV_KEY || state.busy) return;
+        loadConversations();
+        renderConversations();
+    });
     renderFiles();
     loadFiles();
     loadStatus();

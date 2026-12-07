@@ -155,9 +155,6 @@ public class ChatSseStreamer {
 
         private void close() {
             open = false;
-            if (sessionId != null) {
-                agentService.stop(sessionId);
-            }
         }
 
         private void send(String event, Object data) {

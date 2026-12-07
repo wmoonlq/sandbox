@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.example.sandbox.agent.ChatStoppedException;
+import com.example.sandbox.agent.SessionBusyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -25,6 +26,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ChatStoppedException.class)
     public ResponseEntity<Map<String, Object>> stopped(ChatStoppedException ex) {
         return build(HttpStatus.CONFLICT, "对话已停止", ex);
+    }
+
+    @ExceptionHandler(SessionBusyException.class)
+    public ResponseEntity<Map<String, Object>> busy(SessionBusyException ex) {
+        return build(HttpStatus.CONFLICT, "会话正在执行另一条消息", ex);
     }
 
     @ExceptionHandler(Exception.class)
