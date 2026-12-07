@@ -115,6 +115,14 @@ mvn spring-boot:run
 - 隔离：worker 没有 MCP 宿主机读取、没有 `host_shell`，只能碰容器
 - 代价：每次委派多一次模型调用（主 agent + worker）
 
+## 4.8 对话卡片（前端新增）
+
+- 右侧新增「对话」面板：新建、切换、删除多个会话
+- 每个会话的消息保存在 localStorage（`spring-ai-sandbox.conversations`，最多 20 个会话 / 每个 100 条）
+- 切换会话会恢复该会话的消息、刷新工作区文件；会话服务端上下文仍按 sessionId 复用
+- 删除会话会同时调用 `DELETE /api/sessions/{id}` 清理容器
+- 「重置会话」按钮复用删除逻辑；「新建」生成新的 sessionId
+
 ## 5. 验证记录（2026-12-08）
 
 | 项 | 结果 |

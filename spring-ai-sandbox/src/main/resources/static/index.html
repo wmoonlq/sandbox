@@ -128,6 +128,17 @@
         .file button { flex: none; }
         .empty-files { color: var(--muted); font-size: 12px; padding: 4px 0 2px; }
 
+        /* conversation cards */
+        .conv-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 280px; overflow-y: auto; }
+        .conv-card { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 11px; background: #fbfbfe; cursor: pointer; }
+        .conv-card:hover { border-color: #c7cbfa; }
+        .conv-card.active { border-color: #c7cbfa; background: var(--accent-soft); }
+        .conv-main { flex: 1; min-width: 0; }
+        .conv-title { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .conv-meta { color: var(--muted); font-size: 10.5px; margin-top: 2px; }
+        .conv-del { flex: none; padding: 4px 7px; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid transparent; }
+        .conv-del:hover { color: var(--err); border-color: #fecdd3; background: #fff1f2; }
+
         /* preview modal */
         .modal { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 24px; background: rgba(17, 24, 39, .55); }
         .modal.show { display: flex; }
@@ -180,6 +191,16 @@
 
         <aside>
             <div class="panel card">
+                <div class="card-head">
+                    <h2>对话</h2>
+                    <button class="ghost mini" id="newChat">新建</button>
+                </div>
+                <div class="conv-list" id="convList">
+                    <div class="empty-files">还没有对话</div>
+                </div>
+            </div>
+
+            <div class="panel card">
                 <h2>会话</h2>
                 <div class="kv"><span>Session</span><code id="sessionId">未开始</code></div>
                 <div class="kv"><span>容器</span><code id="containerId">-</code></div>
@@ -231,10 +252,11 @@
 </div>
 
 <script>
-    const state = { sessionId: null, busy: false, files: [], abort: null };
+    const state = { sessionId: null, busy: false, files: [], abort: null, conversations: [] };
     const el = (id) => document.getElementById(id);
     const messagesEl = el('messages');
     const STORAGE_KEY = 'spring-ai-sandbox.sessionId';
+    const CONV_KEY = 'spring-ai-sandbox.conversations';
 
     function rememberSession(sessionId) {
         state.sessionId = sessionId;
@@ -243,6 +265,170 @@
             else localStorage.removeItem(STORAGE_KEY);
         } catch (err) { /* storage may be disabled */ }
         el('sessionId').textContent = sessionId || '未开始';
+    }
+
+    // ---------------- conversation cards ----------------
+
+    function loadConversations() {
+        try {
+            const raw = localStorage.getItem(CONV_KEY);
+            const list = raw ? JSON.parse(raw) : [];
+            state.conversations = Array.isArray(list)
+                ? list.filter((item) => item && item.sessionId).map((item) => ({
+                    sessionId: item.sessionId,
+                    title: item.title || '新对话',
+                    updatedAt: item.updatedAt || Date.now(),
+                    messages: Array.isArray(item.messages) ? item.messages : []
+                }))
+                : [];
+        } catch (err) {
+            state.conversations = [];
+        }
+    }
+
+    function saveConversations() {
+        try {
+            state.conversations.forEach((conv) => {
+                if (conv.messages && conv.messages.length > 100) {
+                    conv.messages = conv.messages.slice(-100);
+                }
+            });
+            state.conversations = state.conversations.slice(0, 20);
+            localStorage.setItem(CONV_KEY, JSON.stringify(state.conversations));
+        } catch (err) { /* storage may be disabled */ }
+    }
+
+    function conversation(sessionId) {
+        if (!sessionId) return null;
+        let conv = state.conversations.find((item) => item.sessionId === sessionId);
+        if (!conv) {
+            conv = { sessionId, title: '新对话', updatedAt: Date.now(), messages: [] };
+            state.conversations.unshift(conv);
+        }
+        return conv;
+    }
+
+    function touchConversation(sessionId, title) {
+        const conv = conversation(sessionId);
+        if (!conv) return;
+        if (title && (!conv.title || conv.title === '新对话')) {
+            conv.title = title.slice(0, 24);
+        }
+        conv.updatedAt = Date.now();
+        state.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+        saveConversations();
+        renderConversations();
+    }
+
+    function renderConversations() {
+        const listEl = el('convList');
+        listEl.innerHTML = '';
+        if (!state.conversations.length) {
+            const empty = document.createElement('div');
+            empty.className = 'empty-files';
+            empty.textContent = '还没有对话';
+            listEl.appendChild(empty);
+            return;
+        }
+        state.conversations
+            .slice()
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .forEach((conv) => {
+                const card = document.createElement('div');
+                card.className = 'conv-card' + (conv.sessionId === state.sessionId ? ' active' : '');
+                const main = document.createElement('div');
+                main.className = 'conv-main';
+                const title = document.createElement('div');
+                title.className = 'conv-title';
+                title.textContent = conv.title || '新对话';
+                title.title = conv.title || '';
+                const meta = document.createElement('div');
+                meta.className = 'conv-meta';
+                const count = (conv.messages || []).length;
+                const time = new Date(conv.updatedAt || Date.now()).toLocaleTimeString('zh-CN', {
+                    hour: '2-digit', minute: '2-digit'
+                });
+                meta.textContent = count + ' 条 · ' + time;
+                main.append(title, meta);
+                const del = document.createElement('button');
+                del.className = 'conv-del';
+                del.textContent = '×';
+                del.title = '删除对话';
+                del.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    deleteConversation(conv.sessionId);
+                });
+                card.append(main, del);
+                card.addEventListener('click', () => switchConversation(conv.sessionId));
+                listEl.appendChild(card);
+            });
+    }
+
+    function renderConversationMessages() {
+        messagesEl.innerHTML = '';
+        const conv = conversation(state.sessionId);
+        if (!conv || !conv.messages || !conv.messages.length) {
+            const placeholder = document.createElement('div');
+            placeholder.className = 'msg assistant placeholder';
+            placeholder.innerHTML = '<div class="avatar">AI</div><div class="bubble">开始新的对话吧。</div>';
+            messagesEl.appendChild(placeholder);
+            return;
+        }
+        conv.messages.forEach((message) => addMessage(message.role, message.content, message.meta));
+    }
+
+    function switchConversation(sessionId) {
+        if (!sessionId || state.busy || sessionId === state.sessionId) return;
+        state.sessionId = sessionId;
+        rememberSession(sessionId);
+        renderConversationMessages();
+        renderConversations();
+        el('workspaceDir').textContent = '/workspace';
+        state.files = [];
+        renderFiles();
+        loadFiles();
+        loadStatus();
+        closePreview();
+    }
+
+    function newConversation() {
+        if (state.busy) return;
+        const sessionId = 's-' + Math.random().toString(16).slice(2, 10);
+        state.sessionId = sessionId;
+        rememberSession(sessionId);
+        conversation(sessionId);
+        saveConversations();
+        renderConversationMessages();
+        renderConversations();
+        el('workspaceDir').textContent = '/workspace';
+        state.files = [];
+        renderFiles();
+        loadFiles();
+        loadStatus();
+        closePreview();
+        el('input').focus();
+    }
+
+    async function deleteConversation(sessionId) {
+        if (!sessionId) return;
+        if (state.busy && sessionId === state.sessionId) return;
+        if (!window.confirm('删除这个对话？')) return;
+        try {
+            await fetch('/api/sessions/' + encodeURIComponent(sessionId), { method: 'DELETE' });
+        } catch (err) { /* ignore */ }
+        state.conversations = state.conversations.filter((item) => item.sessionId !== sessionId);
+        if (state.sessionId === sessionId) {
+            state.sessionId = null;
+            rememberSession(null);
+            const next = state.conversations[0];
+            if (next) {
+                switchConversation(next.sessionId);
+            } else {
+                newConversation();
+            }
+        }
+        saveConversations();
+        renderConversations();
     }
 
     function escapeHtml(text) {
@@ -273,6 +459,8 @@
     }
 
     function addMessage(role, content, meta) {
+        const placeholder = messagesEl.querySelector('.placeholder');
+        if (placeholder) placeholder.remove();
         const wrap = document.createElement('div');
         wrap.className = 'msg ' + role;
         const avatar = document.createElement('div');
@@ -596,13 +784,33 @@
     async function send(text) {
         const message = (text ?? el('input').value).trim();
         if (!message || state.busy) return;
+        if (!state.sessionId) {
+            state.sessionId = 's-' + Math.random().toString(16).slice(2, 10);
+            rememberSession(state.sessionId);
+        }
+        const conv = conversation(state.sessionId);
+        conv.messages.push({ role: 'user', content: message });
+        conv.updatedAt = Date.now();
+        if (!conv.title || conv.title === '新对话') {
+            conv.title = message.slice(0, 24);
+        }
+        saveConversations();
+        renderConversations();
+
         el('input').value = '';
         addMessage('user', message);
         setBusy(true);
         state.abort = new AbortController();
         const view = createStreamingView();
         try {
-            await streamChat(message, view);
+            const result = await streamChat(message, view);
+            if (result && result.answer) {
+                const current = conversation(state.sessionId);
+                current.messages.push({ role: 'assistant', content: result.answer });
+                current.updatedAt = Date.now();
+                saveConversations();
+                renderConversations();
+            }
         } catch (err) {
             if (err && err.name === 'AbortError') {
                 view.stopped();
@@ -643,6 +851,7 @@
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
         let done = false;
+        let finalPayload = null;
 
         function handleFrame(frame) {
             if (!frame || !frame.trim() || frame.startsWith(':')) return;
@@ -660,6 +869,7 @@
             }
             if (event === 'session') {
                 rememberSession(payload.sessionId);
+                touchConversation(payload.sessionId);
                 loadFiles();
             } else if (event === 'delta') {
                 view.append(payload.text);
@@ -669,6 +879,7 @@
                 view.toolResult(payload.name, payload.preview);
             } else if (event === 'done') {
                 done = true;
+                finalPayload = payload;
                 rememberSession(payload.sessionId);
                 state.files = payload.files || [];
                 renderFiles();
@@ -695,12 +906,16 @@
         if (!done) {
             view.finish({ answer: '', elapsedMs: 0 });
         }
+        return finalPayload;
     }
 
     async function warmup() {
         if (state.busy) return;
         const sessionId = state.sessionId || ('s-' + Math.random().toString(16).slice(2, 10));
         rememberSession(sessionId);
+        conversation(sessionId);
+        saveConversations();
+        renderConversations();
         setBusy(true);
         addMessage('assistant', '正在初始化沙箱容器…首次会拉取镜像，请耐心等待。');
         try {
@@ -726,21 +941,15 @@
     async function reset() {
         if (state.busy) return;
         if (state.sessionId) {
-            try { await fetch('/api/sessions/' + encodeURIComponent(state.sessionId), { method: 'DELETE' }); } catch (e) { /* ignore */ }
+            await deleteConversation(state.sessionId);
+        } else {
+            newConversation();
         }
-        state.sessionId = null;
-        state.files = [];
-        messagesEl.innerHTML = '';
-        el('workspaceDir').textContent = '/workspace';
-        rememberSession(null);
-        renderFiles();
-        renderSession(null);
-        closePreview();
-        loadStatus();
     }
 
     el('send').addEventListener('click', () => send());
     el('stop').addEventListener('click', stopChat);
+    el('newChat').addEventListener('click', newConversation);
     el('warmup').addEventListener('click', warmup);
     el('reset').addEventListener('click', reset);
     el('refreshFiles').addEventListener('click', loadFiles);
@@ -761,12 +970,24 @@
     });
     document.querySelectorAll('.examples button').forEach((btn) => btn.addEventListener('click', () => send(btn.textContent)));
 
-    addMessage('assistant', '你好，我是运行在 Docker 沙箱里的智能体。\n\n我可以用 **Python / Shell / 文件工具** 实际执行任务，回答会**流式输出**；我在 `/workspace` 里生成的网页会出现在右侧「工作区」，点 **运行** 就能直接预览。');
-
+    loadConversations();
+    let initialSession = null;
     try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved) rememberSession(saved);
+        initialSession = localStorage.getItem(STORAGE_KEY);
     } catch (err) { /* storage may be disabled */ }
+    if (!initialSession && state.conversations.length) {
+        initialSession = state.conversations[0].sessionId;
+    }
+    if (initialSession) {
+        state.sessionId = initialSession;
+        rememberSession(initialSession);
+        conversation(initialSession);
+        saveConversations();
+        renderConversationMessages();
+    } else {
+        addMessage('assistant', '你好，我是运行在 Docker 沙箱里的智能体。\n\n我可以用 **Python / Shell / 文件工具** 实际执行任务，回答会**流式输出**；我在 `/workspace` 里生成的网页会出现在右侧「工作区」，点 **运行** 就能直接预览。');
+    }
+    renderConversations();
     renderFiles();
     loadFiles();
     loadStatus();

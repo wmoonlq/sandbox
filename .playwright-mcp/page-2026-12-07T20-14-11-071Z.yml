@@ -1,0 +1,72 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - generic [ref=e4]:
+      - generic [ref=e5]: SB
+      - generic [ref=e6]:
+        - heading "Spring AI Sandbox" [level=1] [ref=e7]
+        - paragraph [ref=e8]: Spring Boot · Spring AI Alibaba Sandbox · DeepSeek · 流式输出
+    - generic [ref=e9]:
+      - generic [ref=e10]: deepseek-flash
+      - generic [ref=e13]: Docker 检测中
+      - generic [ref=e16]: 沙箱未创建
+  - main [ref=e19]:
+    - generic [ref=e20]:
+      - generic [ref=e22]:
+        - generic [ref=e23]: AI
+        - generic [ref=e24]:
+          - paragraph [ref=e25]: 你好，我是运行在 Docker 沙箱里的智能体。
+          - paragraph [ref=e26]:
+            - text: 我可以用
+            - strong [ref=e27]: Python / Shell / 文件工具
+            - text: 实际执行任务，回答会
+            - strong [ref=e28]: 流式输出
+            - text: ；我在
+            - code [ref=e29]: /workspace
+            - text: 里生成的网页会出现在右侧「工作区」，点
+            - strong [ref=e30]: 运行
+            - text: 就能直接预览。
+      - generic [ref=e31]:
+        - textbox "告诉智能体要做什么，例如：用 HTML 写一个待办清单页面，保存为 index.html" [ref=e32]
+        - button "停止" [disabled] [ref=e33]
+        - button "发送" [ref=e34] [cursor=pointer]
+      - generic [ref=e35]:
+        - button "用 Python 计算 1..100 的平方和" [ref=e36] [cursor=pointer]
+        - button "查看 /workspace 目录下有哪些文件" [ref=e37] [cursor=pointer]
+        - button "用 Python 生成斐波那契前 20 项并写入 fib.txt" [ref=e38] [cursor=pointer]
+        - button "用 HTML + CSS 写一个计数器页面，保存为 index.html" [ref=e39] [cursor=pointer]
+    - complementary [ref=e40]:
+      - generic [ref=e41]:
+        - generic [ref=e42]:
+          - heading "对话" [level=2] [ref=e43]
+          - button "新建" [ref=e44] [cursor=pointer]
+        - generic [ref=e45]: 还没有对话
+      - generic [ref=e47]:
+        - heading "会话" [level=2] [ref=e48]
+        - generic [ref=e49]:
+          - generic [ref=e50]: Session
+          - code [ref=e51]: 未开始
+        - generic [ref=e52]:
+          - generic [ref=e53]: 容器
+          - code [ref=e54]: "-"
+        - generic [ref=e55]:
+          - generic [ref=e56]: 状态
+          - generic [ref=e57]: 空闲
+        - generic [ref=e58]:
+          - button "初始化沙箱" [ref=e59] [cursor=pointer]
+          - button "重置会话" [ref=e60] [cursor=pointer]
+      - generic [ref=e61]:
+        - generic [ref=e62]:
+          - heading "工作区" [level=2] [ref=e63]
+          - button "刷新" [ref=e64] [cursor=pointer]
+        - generic [ref=e65]:
+          - generic [ref=e66]: 挂载
+          - code [ref=e67]: /workspace
+        - generic [ref=e68]: 开始对话后显示沙箱文件
+      - generic [ref=e70]:
+        - heading "说明" [level=2] [ref=e71]
+        - list [ref=e72]:
+          - listitem [ref=e73]: 回答以 SSE 流式返回，工具执行过程会实时显示在气泡里。
+          - listitem [ref=e74]: 代码在独立的 Docker 沙箱容器中执行，不会碰到宿主机文件。
+          - listitem [ref=e75]: 智能体生成的 HTML 会在「工作区」出现，点「运行」即可在弹窗里预览。
+          - listitem [ref=e76]: 同一 Session 会在多轮对话中保持上下文与容器，空闲 30 分钟后回收。
+          - listitem [ref=e77]: 生成过程中可点「停止」中止本轮；已执行的工具不会回滚。

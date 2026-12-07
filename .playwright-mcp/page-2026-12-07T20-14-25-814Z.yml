@@ -1,0 +1,75 @@
+- generic [ref=f4e2]:
+  - banner [ref=f4e3]:
+    - generic [ref=f4e4]:
+      - generic [ref=f4e5]: SB
+      - generic [ref=f4e6]:
+        - heading "Spring AI Sandbox" [level=1] [ref=f4e7]
+        - paragraph [ref=f4e8]: Spring Boot · Spring AI Alibaba Sandbox · DeepSeek · 流式输出
+    - generic [ref=f4e9]:
+      - generic [ref=f4e10]: deepseek-flash
+      - generic [ref=f4e13]: Docker 已连接
+      - generic [ref=f4e16]: 沙箱未创建
+  - main [ref=f4e19]:
+    - generic [ref=f4e20]:
+      - generic [ref=f4e21]:
+        - generic [ref=f4e22]:
+          - generic [ref=f4e23]: 你
+          - generic [ref=f4e24]: hello A
+        - generic [ref=f4e25]:
+          - generic [ref=f4e26]: AI
+          - paragraph [ref=f4e28]: reply A
+      - generic [ref=f4e29]:
+        - textbox "告诉智能体要做什么，例如：用 HTML 写一个待办清单页面，保存为 index.html" [ref=f4e30]
+        - button "停止" [disabled] [ref=f4e31]
+        - button "发送" [ref=f4e32] [cursor=pointer]
+      - generic [ref=f4e33]:
+        - button "用 Python 计算 1..100 的平方和" [ref=f4e34] [cursor=pointer]
+        - button "查看 /workspace 目录下有哪些文件" [ref=f4e35] [cursor=pointer]
+        - button "用 Python 生成斐波那契前 20 项并写入 fib.txt" [ref=f4e36] [cursor=pointer]
+        - button "用 HTML + CSS 写一个计数器页面，保存为 index.html" [ref=f4e37] [cursor=pointer]
+    - complementary [ref=f4e38]:
+      - generic [ref=f4e39]:
+        - generic [ref=f4e40]:
+          - heading "对话" [level=2] [ref=f4e41]
+          - button "新建" [ref=f4e42] [cursor=pointer]
+        - generic [ref=f4e43]:
+          - generic [ref=f4e44] [cursor=pointer]:
+            - generic [ref=f4e45]:
+              - generic "第二个对话" [ref=f4e46]
+              - generic [ref=f4e47]: 2 条 · 04:14
+            - button "×" [ref=f4e48]
+          - generic [ref=f4e49] [cursor=pointer]:
+            - generic [ref=f4e50]:
+              - generic "第一个对话" [ref=f4e51]
+              - generic [ref=f4e52]: 2 条 · 04:13
+            - button "×" [ref=f4e53]
+      - generic [ref=f4e54]:
+        - heading "会话" [level=2] [ref=f4e55]
+        - generic [ref=f4e56]:
+          - generic [ref=f4e57]: Session
+          - code [ref=f4e58]: conv-a
+        - generic [ref=f4e59]:
+          - generic [ref=f4e60]: 容器
+          - code [ref=f4e61]: "-"
+        - generic [ref=f4e62]:
+          - generic [ref=f4e63]: 状态
+          - generic [ref=f4e64]: 空闲
+        - generic [ref=f4e65]:
+          - button "初始化沙箱" [ref=f4e66] [cursor=pointer]
+          - button "重置会话" [ref=f4e67] [cursor=pointer]
+      - generic [ref=f4e68]:
+        - generic [ref=f4e69]:
+          - heading "工作区" [level=2] [ref=f4e70]
+          - button "刷新" [ref=f4e71] [cursor=pointer]
+        - generic [ref=f4e72]:
+          - generic [ref=f4e73]: 挂载
+          - code [ref=f4e74]: /workspace
+        - generic [ref=f4e75]: 工作区还没有文件
+      - generic [ref=f4e77]:
+        - heading "说明" [level=2] [ref=f4e78]
+        - list [ref=f4e79]:
+          - listitem [ref=f4e80]: 回答以 SSE 流式返回，工具执行过程会实时显示在气泡里。
+          - listitem [ref=f4e81]: 代码在独立的 Docker 沙箱容器中执行，不会碰到宿主机文件。
+          - listitem [ref=f4e82]: 智能体生成的 HTML 会在「工作区」出现，点「运行」即可在弹窗里预览。
+          - listitem [ref=f4e83]: 同一 Session 会在多轮对话中保持上下文与容器，空闲 30 分钟后回收。
+          - listitem [ref=f4e84]: 生成过程中可点「停止」中止本轮；已执行的工具不会回滚。
