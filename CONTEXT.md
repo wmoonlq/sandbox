@@ -114,6 +114,7 @@ mvn spring-boot:run
 - 直接调用：`POST /api/sandbox/chat`（`{"sessionId":"...","message":"..."}`），绕过主 agent，只跑沙箱 worker
 - 隔离：worker 没有 MCP 宿主机读取、没有 `host_shell`，只能碰容器
 - 代价：每次委派多一次模型调用（主 agent + worker）
+- 工作目录不写死：主/子 agent 的 instruction 都要求按会话上下文和任务描述判断（默认 `/workspace`，额外挂载见清单），不确定时先 `pwd`/`ls` 确认；委派任务时由主 agent 把目标路径写清楚
 
 ## 4.8 对话卡片（前端新增）
 

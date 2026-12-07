@@ -199,7 +199,7 @@
             <div class="messages" id="messages"></div>
             <div class="examples">
                 <button>用 Python 计算 1..100 的平方和</button>
-                <button>查看 /workspace 目录下有哪些文件</button>
+                <button>查看当前工作目录下有哪些文件</button>
                 <button>用 Python 生成斐波那契前 20 项并写入 fib.txt</button>
                 <button>用 HTML + CSS 写一个计数器页面，保存为 index.html</button>
             </div>
@@ -247,7 +247,7 @@
                 <h2>说明</h2>
                 <ul class="notes">
                     <li>回答以 SSE 流式返回，工具执行过程会实时显示在气泡里。</li>
-                    <li>代码在独立的 Docker 沙箱容器中执行，不会碰到宿主机文件。</li>
+                    <li>代码在独立的 Docker 沙箱容器中执行；默认工作目录是 <code>/workspace</code>，配置 <code>extra-mounts</code> 后可访问额外宿主机目录（默认只读）。</li>
                     <li>智能体生成的 HTML 会在「工作区」出现，点「运行」即可在弹窗里预览。</li>
                     <li>同一 Session 会在多轮对话中保持上下文与容器，空闲 30 分钟后回收。</li>
                     <li>生成过程中可点「停止」中止本轮；已执行的工具不会回滚。</li>
