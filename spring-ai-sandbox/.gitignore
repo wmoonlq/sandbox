@@ -1,0 +1,16 @@
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# local runtime data
+sessions_mount_dir/
+logs/
+*.log
+
+# local secrets (keep real API keys out of git)
+src/main/resources/application-local.yml
+.env

@@ -1,0 +1,21 @@
+# Optional: expose a local Docker socket as TCP, for tools/scripts that only speak tcp://.
+# Not required by this application (docker-java talks npipe/unix natively).
+#
+#   docker compose -f docker/docker-compose.yml up -d
+#   docker compose -f docker/docker-compose.yml down
+#
+# Note: this publishes the full Docker API on 127.0.0.1:2375 without auth.
+# Keep it bound to localhost only.
+name: spring-ai-sandbox
+
+services:
+  docker-proxy:
+    # Docker Hub 直连不通时默认走 daocloud 镜像源；能直连可改成 alpine/socat:latest
+    image: ${SANDBOX_PROXY_IMAGE:-docker.m.daocloud.io/alpine/socat:latest}
+    container_name: spring-ai-sandbox-docker-proxy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:2375:2375"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: tcp-listen:2375,fork,reuseaddr unix-connect:/var/run/docker.sock

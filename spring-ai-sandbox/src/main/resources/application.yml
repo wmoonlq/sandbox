@@ -1,0 +1,64 @@
+server:
+  port: 8088
+
+spring:
+  application:
+    name: spring-ai-sandbox
+  profiles:
+    default: local
+  ai:
+    deepseek:
+      base-url: https://api.deepseek.com
+      api-key: ${DEEPSEEK_API_KEY:}
+      chat:
+        options:
+          model: ${DEEPSEEK_MODEL:deepseek-flash}
+          temperature: 0.7
+    mcp:
+      client:
+        enabled: true
+        name: spring-ai-sandbox
+        type: SYNC
+        request-timeout: 30s
+        stdio:
+          connections:
+            filesystem:
+              # Windows needs cmd /c so npx is spawned correctly for stdio.
+              command: cmd
+              args:
+                - /c
+                - npx
+                - "-y"
+                - "@modelcontextprotocol/server-filesystem"
+                # read-only: only read/list/search tools are exposed
+                - "--read-only"
+                # allowed root on the host, override with HOST_FS_ROOT
+                - "${HOST_FS_ROOT:E:/AICoding}"
+
+app:
+  sandbox:
+    user-id: local-user
+    # empty = auto detect: npipe on Windows, unix socket on Linux.
+    # remote docker example: tcp://192.168.150.101:2375
+    docker-uri: ${SANDBOX_DOCKER_URI:}
+    container-prefix: spring-ai-sandbox-
+    mount-dir: sessions_mount_dir
+    port-range-start: 49152
+    port-range-end: 59152
+    max-sessions: 4
+    session-ttl: 30m
+    max-history-messages: 20
+    cleanup-interval-ms: 60000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    root: info
+    com.example.sandbox: info
+    io.agentscope.runtime.sandbox: info
+    com.alibaba.cloud.ai.sandbox: info

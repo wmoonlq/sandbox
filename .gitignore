@@ -1,0 +1,12 @@
+# IDE (root-level project opened in the parent folder)
+.idea/
+*.iml
+.vscode/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Local build output
+out/
+*.log

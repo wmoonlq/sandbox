@@ -1,0 +1,520 @@
+package com.example.sandbox.agent;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
+
+import com.alibaba.cloud.ai.graph.NodeOutput;
+import com.alibaba.cloud.ai.graph.agent.ReactAgent;
+import com.alibaba.cloud.ai.graph.streaming.OutputType;
+import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
+import com.alibaba.cloud.ai.sandbox.ToolkitInit;
+import io.agentscope.runtime.sandbox.box.BaseSandbox;
+import io.agentscope.runtime.sandbox.manager.SandboxService;
+import io.agentscope.runtime.sandbox.manager.fs.local.LocalFileSystemConfig;
+import io.agentscope.runtime.sandbox.manager.model.container.ContainerModel;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+import com.example.sandbox.config.SandboxProperties;
+
+/**
+ * One {@link BaseSandbox} + one {@link ReactAgent} per chat session.
+ *
+ * <p>
+ * The sandbox container is created lazily on the first tool call, so creating a
+ * session is cheap. The agent is given Python, Shell and (optionally) filesystem
+ * tools that all execute inside the sandbox container instead of the host JVM.
+ * </p>
+ */
+@Service
+public class SandboxAgentService {
+
+    private static final Logger log = LoggerFactory.getLogger(SandboxAgentService.class);
+
+    /** Upper bound of files returned by the workspace listing. */
+    private static final int MAX_WORKSPACE_FILES = 200;
+
+    /** How deep (in directories below /workspace) the file listing goes. */
+    private static final int WORKSPACE_SCAN_DEPTH = 3;
+
+    /** How much of a tool result is forwarded to the streaming client. */
+    private static final int TOOL_PREVIEW_LIMIT = 400;
+
+    /** Directories that are never useful in the workspace listing. */
+    private static final Set<String> IGNORED_DIRS = Set.of("__pycache__", ".ipynb_checkpoints", "node_modules",
+            "venv", ".venv", ".cache");
+
+    private static final String INSTRUCTION = """
+            - 另外还有一组 filesystem_* 工具，可直接读取宿主机上的文件（默认只读，只允许访问配置的 HOST_FS_ROOT 目录）。
+              用户询问宿主机文件、日志、配置或 /workspace 之外的内容时，优先用这些工具读取；不要用 Python/Shell 去猜测宿主机路径。
+            - 需要执行代码、验证计算或生成可预览的网页时，仍然使用沙箱内的 Python / Shell 工具。
+            你是运行在隔离沙箱容器中的 AI 助手。
+
+            工作方式：
+            - 需要计算、验证事实、处理文件或执行命令时，必须调用提供的工具（Python / Shell）后再给出结论，不要凭空编造执行结果。
+            - 沙箱的工作目录是 /workspace，可以在其中创建、读取、修改文件；Python 与 Shell 命令都以该目录为当前目录。
+            - 工具返回错误时先分析错误原因并尝试修正；确实无法完成时如实说明，不要假装成功。
+            - 除非用户明确要求执行破坏性命令（删除、格式化、清空），否则不要执行危险操作。
+
+            回答要求：使用简体中文，简洁清晰；涉及代码、命令或输出时使用 Markdown 代码块。
+            不要揣测或评论自己“是否调用过工具”，只依据本轮工具的真实返回作答。
+            """;
+
+    private final SandboxService sandboxService;
+
+    private final ChatModel chatModel;
+
+    private final SandboxProperties properties;
+
+    /** Optional: host filesystem tools exposed by the filesystem MCP server. */
+    private final ObjectProvider<SyncMcpToolCallbackProvider> mcpToolCallbackProvider;
+
+    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+
+    public SandboxAgentService(SandboxService sandboxService, ChatModel chatModel, SandboxProperties properties,
+            ObjectProvider<SyncMcpToolCallbackProvider> mcpToolCallbackProvider) {
+        this.sandboxService = sandboxService;
+        this.chatModel = chatModel;
+        this.properties = properties;
+        this.mcpToolCallbackProvider = mcpToolCallbackProvider;
+    }
+
+    /**
+     * Run one chat turn. Conversation memory is kept per session and replayed to
+     * the agent on every turn.
+     */
+    public ChatResult chat(String requestedSessionId, String message) {
+        if (message == null || message.isBlank()) {
+            throw new IllegalArgumentException("message 不能为空");
+        }
+        String sessionId = normalizeSessionId(requestedSessionId);
+        Session session = sessions.computeIfAbsent(sessionId, this::createSession);
+        evictIfTooManySessions();
+
+        synchronized (session.lock) {
+            long started = System.currentTimeMillis();
+            List<Message> messages = new ArrayList<>(session.history);
+            messages.add(new UserMessage(message));
+
+            AssistantMessage answer;
+            try {
+                answer = session.agent.call(messages);
+            }
+            catch (Exception ex) {
+                throw new IllegalStateException("智能体执行失败: " + rootMessage(ex), ex);
+            }
+
+            String text = answer == null || answer.getText() == null ? "" : answer.getText();
+            session.history.addLast(new UserMessage(message));
+            session.history.addLast(new AssistantMessage(text));
+            trimHistory(session);
+            session.lastUsedAt = Instant.now();
+
+            return new ChatResult(session.id, text, System.currentTimeMillis() - started, session.sandboxId());
+        }
+    }
+
+    /**
+     * Run one chat turn and push incremental events (model token chunks, tool
+     * calls/results) to the given handler. Conversation memory is updated
+     * exactly like {@link #chat}, so streamed and non-streamed turns can be
+     * mixed freely on the same session.
+     */
+    public void streamChat(String requestedSessionId, String message, ChatStreamHandler handler) {
+        if (message == null || message.isBlank()) {
+            throw new IllegalArgumentException("message 不能为空");
+        }
+        String sessionId = normalizeSessionId(requestedSessionId);
+        Session session = sessions.computeIfAbsent(sessionId, this::createSession);
+        evictIfTooManySessions();
+
+        synchronized (session.lock) {
+            long started = System.currentTimeMillis();
+            List<Message> messages = new ArrayList<>(session.history);
+            messages.add(new UserMessage(message));
+
+            handler.onSession(session.id);
+
+            StringBuilder answer = new StringBuilder();
+            Set<String> announcedToolCalls = new HashSet<>();
+            try {
+                for (NodeOutput output : session.agent.stream(messages).toIterable()) {
+                    if (!(output instanceof StreamingOutput<?> streaming)) {
+                        continue;
+                    }
+                    handleStreamingOutput(streaming, answer, announcedToolCalls, handler);
+                }
+            }
+            catch (Exception ex) {
+                throw new IllegalStateException("智能体执行失败: " + rootMessage(ex), ex);
+            }
+
+            String text = answer.toString();
+            session.history.addLast(new UserMessage(message));
+            session.history.addLast(new AssistantMessage(text));
+            trimHistory(session);
+            session.lastUsedAt = Instant.now();
+
+            ChatResult result = new ChatResult(session.id, text, System.currentTimeMillis() - started,
+                    session.sandboxId());
+            handler.onDone(result, listFiles(session));
+        }
+    }
+
+    /** Files currently visible in the session workspace (empty when unknown). */
+    public List<WorkspaceFile> listWorkspaceFiles(String sessionId) {
+        Session session = sessionId == null ? null : sessions.get(sessionId);
+        return session == null ? List.of() : listFiles(session);
+    }
+
+    /**
+     * Resolve a workspace-relative path to a real host file, refusing anything
+     * that escapes the workspace directory.
+     */
+    public Optional<Path> resolveWorkspaceFile(String sessionId, String relativePath) {
+        if (sessionId == null || relativePath == null || relativePath.isBlank()) {
+            return Optional.empty();
+        }
+        Session session = sessions.get(sessionId);
+        if (session == null) {
+            return Optional.empty();
+        }
+        Path dir = workspaceDir(session);
+        if (dir == null) {
+            return Optional.empty();
+        }
+        try {
+            Path target = dir.resolve(relativePath).normalize();
+            if (!target.startsWith(dir) || !Files.isRegularFile(target)) {
+                return Optional.empty();
+            }
+            Path realDir = dir.toRealPath();
+            Path realTarget = target.toRealPath();
+            if (!realTarget.startsWith(realDir) || !Files.isRegularFile(realTarget)) {
+                return Optional.empty();
+            }
+            return Optional.of(realTarget);
+        }
+        catch (IOException | RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Force creation of the sandbox container (first call may pull the sandbox
+     * image, which can take several minutes) and return its info.
+     */
+    public ContainerModel warmup(String requestedSessionId) {
+        String sessionId = normalizeSessionId(requestedSessionId);
+        Session session = sessions.computeIfAbsent(sessionId, this::createSession);
+        try {
+            ContainerModel info = session.sandbox.getInfo();
+            session.lastUsedAt = Instant.now();
+            return info;
+        }
+        catch (Exception ex) {
+            throw new IllegalStateException("沙箱容器初始化失败: " + rootMessage(ex), ex);
+        }
+    }
+
+    public List<SessionView> listSessions() {
+        return sessions.values()
+                .stream()
+                .map(session -> {
+                    String sandboxId = session.sandboxId();
+                    // Only look the container up, never trigger a lazy container creation here.
+                    ContainerModel info = sandboxId == null ? null : sandboxService.getInfo(sandboxId);
+                    return session.toView(info);
+                })
+                .sorted(Comparator.comparing(SessionView::lastUsedAt).reversed())
+                .toList();
+    }
+
+    public boolean close(String sessionId) {
+        Session session = sessions.remove(sessionId);
+        if (session == null) {
+            return false;
+        }
+        closeQuietly(session);
+        return true;
+    }
+
+    @Scheduled(fixedDelayString = "${app.sandbox.cleanup-interval-ms:60000}")
+    public void evictIdleSessions() {
+        Instant deadline = Instant.now().minus(properties.getSessionTtl());
+        sessions.entrySet().removeIf(entry -> {
+            Session session = entry.getValue();
+            if (session.lastUsedAt.isBefore(deadline)) {
+                log.info("Evicting idle sandbox session {} (last used {})", session.id, session.lastUsedAt);
+                closeQuietly(session);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        sessions.values().forEach(this::closeQuietly);
+        sessions.clear();
+    }
+
+    // ------------------------------------------------------------------
+    // internals
+    // ------------------------------------------------------------------
+
+    private Session createSession(String sessionId) {
+        log.info("Creating sandbox agent session {}", sessionId);
+
+        LocalFileSystemConfig fileSystemConfig = LocalFileSystemConfig.builder()
+                .mountDir(properties.getMountDir())
+                .build();
+        BaseSandbox sandbox = new BaseSandbox(sandboxService, properties.getUserId(), sessionId, fileSystemConfig);
+
+        List<ToolCallback> tools = new ArrayList<>();
+        tools.add(ToolkitInit.RunPythonCodeTool(sandbox));
+        tools.add(ToolkitInit.RunShellCommandTool(sandbox));
+        // Host filesystem tools (read-only by default) served by the
+        // @modelcontextprotocol/server-filesystem process over stdio.
+        mcpToolCallbackProvider.ifAvailable(provider -> {
+            try {
+                ToolCallback[] callbacks = provider.getToolCallbacks();
+                tools.addAll(List.of(callbacks));
+                log.info("Registered {} host filesystem MCP tool(s)", callbacks.length);
+            }
+            catch (Exception ex) {
+                log.warn("Host filesystem MCP tools unavailable: {}", ex.getMessage());
+            }
+        });
+        // NOTE: ToolkitInit 的文件工具（ReadFileTool/WriteFileTool/...）只支持
+        // FilesystemSandbox，挂在 BaseSandbox 上会返回 "Only FilesystemSandbox supported"。
+        // BaseSandbox 需要读写文件时用 Python 或 shell 命令（cat/ls/echo >）即可。
+
+        ReactAgent agent = ReactAgent.builder()
+                .name("sandbox-agent")
+                .description("在隔离的 Docker 沙箱中执行 Python、Shell 与文件操作的助手")
+                .instruction(INSTRUCTION)
+                .model(chatModel)
+                .tools(tools)
+                .build();
+
+        return new Session(sessionId, sandbox, agent);
+    }
+
+    private void evictIfTooManySessions() {
+        if (sessions.size() < properties.getMaxSessions()) {
+            return;
+        }
+        sessions.values()
+                .stream()
+                .min(Comparator.comparing(s -> s.lastUsedAt))
+                .ifPresent(oldest -> {
+                    if (sessions.remove(oldest.id, oldest)) {
+                        log.info("Session limit reached, evicting {}", oldest.id);
+                        closeQuietly(oldest);
+                    }
+                });
+    }
+
+    private void trimHistory(Session session) {
+        int max = Math.max(2, properties.getMaxHistoryMessages());
+        while (session.history.size() > max) {
+            session.history.removeFirst();
+        }
+    }
+
+    private void handleStreamingOutput(StreamingOutput<?> streaming, StringBuilder answer,
+            Set<String> announcedToolCalls, ChatStreamHandler handler) {
+        OutputType type = streaming.getOutputType();
+        if (type == OutputType.AGENT_MODEL_STREAMING) {
+            announceToolCalls(streaming.message(), announcedToolCalls, handler);
+            String chunk = streaming.chunk();
+            if (chunk != null && !chunk.isEmpty()) {
+                answer.append(chunk);
+                handler.onDelta(chunk);
+            }
+        }
+        else if (type == OutputType.AGENT_MODEL_FINISHED) {
+            // The finished message repeats the text that was already streamed, so
+            // only its tool calls are interesting here.
+            announceToolCalls(streaming.message(), announcedToolCalls, handler);
+        }
+        else if (type == OutputType.AGENT_TOOL_FINISHED) {
+            publishToolResults(streaming.message(), handler);
+        }
+    }
+
+    private static void announceToolCalls(Message message, Set<String> announced, ChatStreamHandler handler) {
+        if (!(message instanceof AssistantMessage assistant) || !assistant.hasToolCalls()) {
+            return;
+        }
+        for (AssistantMessage.ToolCall call : assistant.getToolCalls()) {
+            String key = call.id() == null || call.id().isBlank() ? call.name() : call.id();
+            if (key != null && announced.add(key)) {
+                handler.onToolCall(call.name());
+            }
+        }
+    }
+
+    private static void publishToolResults(Message message, ChatStreamHandler handler) {
+        if (!(message instanceof ToolResponseMessage toolMessage)) {
+            return;
+        }
+        for (ToolResponseMessage.ToolResponse response : toolMessage.getResponses()) {
+            handler.onToolResult(response.name(), truncate(response.responseData(), TOOL_PREVIEW_LIMIT));
+        }
+    }
+
+    private static String truncate(String text, int limit) {
+        if (text == null) {
+            return null;
+        }
+        return text.length() <= limit ? text : text.substring(0, limit) + "…";
+    }
+
+    /**
+     * Host directory that backs {@code /workspace} for this session, or
+     * {@code null} while no sandbox container exists yet.
+     */
+    private Path workspaceDir(Session session) {
+        String sandboxId = session.sandbox.getSandboxId();
+        if (sandboxId == null) {
+            return null;
+        }
+        try {
+            ContainerModel info = sandboxService.getInfo(sandboxId);
+            if (info != null && info.getMountDir() != null && !info.getMountDir().isBlank()) {
+                return Path.of(info.getMountDir()).toAbsolutePath().normalize();
+            }
+        }
+        catch (Exception ex) {
+            log.debug("Failed to resolve mount dir of sandbox {}: {}", sandboxId, ex.getMessage());
+        }
+        return Path.of(properties.getMountDir()).toAbsolutePath().normalize().resolve(sandboxId);
+    }
+
+    private List<WorkspaceFile> listFiles(Session session) {
+        Path dir = workspaceDir(session);
+        if (dir == null || !Files.isDirectory(dir)) {
+            return List.of();
+        }
+        try (Stream<Path> paths = Files.walk(dir, WORKSPACE_SCAN_DEPTH)) {
+            return paths.filter(Files::isRegularFile)
+                    .filter(path -> !isIgnored(dir.relativize(path)))
+                    .map(path -> toWorkspaceFile(dir, path))
+                    .filter(Objects::nonNull)
+                    .sorted(Comparator.comparing(WorkspaceFile::modifiedAt).reversed()
+                            .thenComparing(WorkspaceFile::name))
+                    .limit(MAX_WORKSPACE_FILES)
+                    .toList();
+        }
+        catch (IOException | RuntimeException ex) {
+            log.warn("Failed to list workspace files of {}: {}", session.id, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private static WorkspaceFile toWorkspaceFile(Path dir, Path file) {
+        try {
+            String name = dir.relativize(file).toString().replace('\\', '/');
+            return new WorkspaceFile(name, Files.size(file), Files.getLastModifiedTime(file).toInstant());
+        }
+        catch (IOException ex) {
+            return null;
+        }
+    }
+
+    private static boolean isIgnored(Path relative) {
+        for (Path segment : relative) {
+            String name = segment.toString();
+            if (name.startsWith(".") || IGNORED_DIRS.contains(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void closeQuietly(Session session) {
+        try {
+            session.sandbox.close();
+        }
+        catch (Exception ex) {
+            log.warn("Failed to close sandbox session {}: {}", session.id, ex.getMessage());
+        }
+    }
+
+    private static String normalizeSessionId(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return "s-" + UUID.randomUUID().toString().substring(0, 8);
+        }
+        return sessionId.trim();
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
+    }
+
+    private static final class Session {
+
+        private final String id;
+
+        private final BaseSandbox sandbox;
+
+        private final ReactAgent agent;
+
+        private final Instant createdAt = Instant.now();
+
+        private final Object lock = new Object();
+
+        private final Deque<Message> history = new ArrayDeque<>();
+
+        private volatile Instant lastUsedAt = Instant.now();
+
+        private Session(String id, BaseSandbox sandbox, ReactAgent agent) {
+            this.id = id;
+            this.sandbox = sandbox;
+            this.agent = agent;
+        }
+
+        private String sandboxId() {
+            return sandbox.getSandboxId();
+        }
+
+        private SessionView toView(ContainerModel info) {
+            return new SessionView(id, createdAt, lastUsedAt, sandbox.getSandboxId(),
+                    info == null ? null : info.getContainerName(), info == null ? null : info.getBaseUrl(),
+                    sandbox.getSandboxId() != null, history.size());
+        }
+    }
+}

@@ -1,0 +1,120 @@
+package com.example.sandbox.config;
+
+import java.time.Duration;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * Sandbox / agent settings.
+ *
+ * <p>
+ * The Docker endpoint must be reachable from the JVM process: the sandbox module
+ * talks to the Docker daemon with docker-java over plain TCP, so Docker Desktop
+ * needs "Expose daemon on tcp://localhost:2375 without TLS" enabled, or a TCP
+ * socket proxy in front of the Docker socket.</p>
+ */
+@ConfigurationProperties(prefix = "app.sandbox")
+public class SandboxProperties {
+
+    /** Logical user id used to isolate sandboxes (one sandbox per user + session). */
+    private String userId = "local-user";
+
+    /**
+     * Docker endpoint used by docker-java. Supports npipe://, unix:// and tcp://.
+     * Leave empty to auto detect (npipe on Windows, unix socket on Linux).
+     */
+    private String dockerUri = "";
+
+    /** Prefix of sandbox containers created on the Docker host. */
+    private String containerPrefix = "spring-ai-sandbox-";
+
+    /** Host directory (relative to the working dir) mounted into /workspace. */
+    private String mountDir = "sessions_mount_dir";
+
+    /** First host port that can be allocated for a sandbox container. */
+    private int portRangeStart = 49152;
+
+    /** Last host port that can be allocated for a sandbox container. */
+    private int portRangeEnd = 59152;
+
+    /** Maximum number of concurrently alive sandboxes (sessions). */
+    private int maxSessions = 4;
+
+    /** Idle time after which a sandbox is stopped and removed. */
+    private Duration sessionTtl = Duration.ofMinutes(30);
+
+    /** Number of chat messages kept as conversation memory per session. */
+    private int maxHistoryMessages = 20;
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public void setUserId(String userId) {
+        this.userId = userId;
+    }
+
+    public String getDockerUri() {
+        return dockerUri;
+    }
+
+    public void setDockerUri(String dockerUri) {
+        this.dockerUri = dockerUri;
+    }
+
+    public String getContainerPrefix() {
+        return containerPrefix;
+    }
+
+    public void setContainerPrefix(String containerPrefix) {
+        this.containerPrefix = containerPrefix;
+    }
+
+    public String getMountDir() {
+        return mountDir;
+    }
+
+    public void setMountDir(String mountDir) {
+        this.mountDir = mountDir;
+    }
+
+    public int getPortRangeStart() {
+        return portRangeStart;
+    }
+
+    public void setPortRangeStart(int portRangeStart) {
+        this.portRangeStart = portRangeStart;
+    }
+
+    public int getPortRangeEnd() {
+        return portRangeEnd;
+    }
+
+    public void setPortRangeEnd(int portRangeEnd) {
+        this.portRangeEnd = portRangeEnd;
+    }
+
+    public int getMaxSessions() {
+        return maxSessions;
+    }
+
+    public void setMaxSessions(int maxSessions) {
+        this.maxSessions = maxSessions;
+    }
+
+    public Duration getSessionTtl() {
+        return sessionTtl;
+    }
+
+    public void setSessionTtl(Duration sessionTtl) {
+        this.sessionTtl = sessionTtl;
+    }
+
+    public int getMaxHistoryMessages() {
+        return maxHistoryMessages;
+    }
+
+    public void setMaxHistoryMessages(int maxHistoryMessages) {
+        this.maxHistoryMessages = maxHistoryMessages;
+    }
+}
