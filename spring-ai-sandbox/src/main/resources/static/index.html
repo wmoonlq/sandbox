@@ -117,7 +117,7 @@
         .row button { flex: 1; }
         ul.notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
         ul.notes li { margin: 6px 0; }
-        .examples { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 14px 14px; }
+        .examples { display: flex; gap: 8px; flex-wrap: wrap; padding: 4px 14px 12px; }
         .examples button { background: #f7f8fc; border: 1px solid var(--line); color: #4b5563; font-size: 12px; padding: 7px 11px; }
         .examples button:hover { border-color: #c7cbfa; color: var(--accent); }
         .banner { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 12.5px; display: none; }
@@ -197,16 +197,16 @@
     <main>
         <section class="panel chat">
             <div class="messages" id="messages"></div>
-            <div class="composer">
-                <textarea id="input" rows="1" placeholder="告诉智能体要做什么，例如：用 HTML 写一个待办清单页面，保存为 index.html"></textarea>
-                <button class="ghost" id="stop" disabled>停止</button>
-                <button class="primary" id="send">发送</button>
-            </div>
             <div class="examples">
                 <button>用 Python 计算 1..100 的平方和</button>
                 <button>查看 /workspace 目录下有哪些文件</button>
                 <button>用 Python 生成斐波那契前 20 项并写入 fib.txt</button>
                 <button>用 HTML + CSS 写一个计数器页面，保存为 index.html</button>
+            </div>
+            <div class="composer">
+                <textarea id="input" rows="1" placeholder="告诉智能体要做什么，例如：用 HTML 写一个待办清单页面，保存为 index.html"></textarea>
+                <button class="ghost" id="stop" disabled>停止</button>
+                <button class="primary" id="send">发送</button>
             </div>
         </section>
 
