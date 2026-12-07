@@ -133,11 +133,12 @@ mvn spring-boot:run
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/chat` | `{"sessionId":"可选","message":"..."}` → 回答、耗时、沙箱 id（一次性返回） |
-| POST | `/api/chat/stream` | 同上，但以 SSE 流式返回：`session` / `delta` / `toolcall` / `tool` / `done` / `error` |
+| POST | `/api/chat/stream` | 同上，但以 SSE 流式返回：`session` / `delta` / `toolcall` / `tool` / `done` / `stopped` / `error` |
 | POST | `/api/sessions/{id}/warmup` | 提前创建沙箱容器（首次拉镜像，耗时长） |
 | GET | `/api/sessions` | 当前会话与容器信息 |
 | GET | `/api/sessions/{id}/files` | 工作区文件列表（相对路径、大小、修改时间） |
 | GET | `/api/sessions/{id}/raw?path=index.html` | 读取工作区文件（页面预览 / 「运行」用） |
+| POST | `/api/sessions/{id}/stop` | 停止当前正在执行的一轮对话（SSE 会收到 `stopped` 事件） |
 | DELETE | `/api/sessions/{id}` | 停止并删除该会话的容器 |
 | GET | `/api/status` | 模型、Docker 连通性、镜像、会话列表、提示信息 |
 | GET | `/actuator/health` | 健康检查 |

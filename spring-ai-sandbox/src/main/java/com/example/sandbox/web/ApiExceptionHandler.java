@@ -6,6 +6,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.example.sandbox.agent.ChatStoppedException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -19,6 +20,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> badRequest(IllegalArgumentException ex) {
         return build(HttpStatus.BAD_REQUEST, "请求参数错误", ex);
+    }
+
+    @ExceptionHandler(ChatStoppedException.class)
+    public ResponseEntity<Map<String, Object>> stopped(ChatStoppedException ex) {
+        return build(HttpStatus.CONFLICT, "对话已停止", ex);
     }
 
     @ExceptionHandler(Exception.class)

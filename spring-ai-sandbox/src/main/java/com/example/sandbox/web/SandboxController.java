@@ -108,6 +108,12 @@ public class SandboxController {
                 .body(new FileSystemResource(file));
     }
 
+    @PostMapping("/sessions/{sessionId}/stop")
+    public StopResponse stop(@PathVariable String sessionId) {
+        boolean stopped = agentService.stop(sessionId);
+        return new StopResponse(sessionId, stopped);
+    }
+
     @DeleteMapping("/sessions/{sessionId}")
     public DeleteResponse deleteSession(@PathVariable String sessionId) {
         boolean removed = agentService.close(sessionId);
@@ -171,6 +177,9 @@ public class SandboxController {
     }
 
     public record DeleteResponse(String sessionId, boolean removed) {
+    }
+
+    public record StopResponse(String sessionId, boolean stopped) {
     }
 
     public record StatusResponse(String model, String dockerUri, boolean dockerConnected, String sandboxImage,

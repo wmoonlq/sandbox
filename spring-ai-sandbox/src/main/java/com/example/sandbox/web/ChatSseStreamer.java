@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.Executor;
 
 import com.example.sandbox.agent.ChatResult;
+import com.example.sandbox.agent.ChatStoppedException;
 import com.example.sandbox.agent.ChatStreamHandler;
 import com.example.sandbox.agent.SandboxAgentService;
 import com.example.sandbox.agent.WorkspaceFile;
@@ -65,6 +66,17 @@ public class ChatSseStreamer {
         catch (StreamClosedException ex) {
             // The browser disconnected; the turn was already abandoned.
         }
+        catch (ChatStoppedException ex) {
+            log.info("Chat turn stopped by user: {}", ex.getSessionId());
+            try {
+                if (handler.isOpen()) {
+                    handler.onStopped(ex.getSessionId());
+                }
+            }
+            catch (StreamClosedException ignored) {
+                // client disconnected while the stop event was being sent
+            }
+        }
         catch (RuntimeException ex) {
             log.warn("Streaming chat failed: {}", ex.getMessage());
             try {
@@ -90,11 +102,13 @@ public class ChatSseStreamer {
     }
 
     /** Translates {@link ChatStreamHandler} callbacks into named SSE events. */
-    private static final class SseChatHandler implements ChatStreamHandler {
+    private final class SseChatHandler implements ChatStreamHandler {
 
         private final SseEmitter emitter;
 
         private volatile boolean open = true;
+
+        private volatile String sessionId;
 
         private SseChatHandler(SseEmitter emitter) {
             this.emitter = emitter;
@@ -102,6 +116,7 @@ public class ChatSseStreamer {
 
         @Override
         public void onSession(String sessionId) {
+            this.sessionId = sessionId;
             send("session", new ChatStreamEvent.Session(sessionId));
         }
 
@@ -134,8 +149,15 @@ public class ChatSseStreamer {
             send("error", new ChatStreamEvent.Error("智能体执行失败", rootMessage(ex)));
         }
 
+        private void onStopped(String sessionId) {
+            send("stopped", new ChatStreamEvent.Stopped(sessionId));
+        }
+
         private void close() {
             open = false;
+            if (sessionId != null) {
+                agentService.stop(sessionId);
+            }
         }
 
         private void send(String event, Object data) {

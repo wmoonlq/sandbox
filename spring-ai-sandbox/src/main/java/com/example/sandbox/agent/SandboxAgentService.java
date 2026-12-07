@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import com.alibaba.cloud.ai.graph.NodeOutput;
@@ -110,6 +111,9 @@ public class SandboxAgentService {
 
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
 
+    /** Currently running turn per session, used by the stop endpoint. */
+    private final Map<String, TurnControl> activeTurns = new ConcurrentHashMap<>();
+
     public SandboxAgentService(SandboxService sandboxService, ChatModel chatModel, SandboxProperties properties,
             ObjectProvider<SyncMcpToolCallbackProvider> mcpToolCallbackProvider) {
         this.sandboxService = sandboxService;
@@ -131,24 +135,36 @@ public class SandboxAgentService {
         evictIfTooManySessions();
 
         synchronized (session.lock) {
+            TurnControl control = beginTurn(session.id);
             long started = System.currentTimeMillis();
-            List<Message> messages = promptMessages(session, message);
-
-            AssistantMessage answer;
             try {
-                answer = session.agent.call(messages);
-            }
-            catch (Exception ex) {
-                throw new IllegalStateException("智能体执行失败: " + rootMessage(ex), ex);
-            }
+                List<Message> messages = promptMessages(session, message);
 
-            String text = answer == null || answer.getText() == null ? "" : answer.getText();
-            session.history.addLast(new UserMessage(message));
-            session.history.addLast(new AssistantMessage(text));
-            compressHistory(session);
-            session.lastUsedAt = Instant.now();
+                AssistantMessage answer;
+                try {
+                    answer = session.agent.call(messages);
+                }
+                catch (Exception ex) {
+                    if (control.isStopped()) {
+                        throw new ChatStoppedException(session.id);
+                    }
+                    throw new IllegalStateException("智能体执行失败: " + rootMessage(ex), ex);
+                }
+                if (control.isStopped()) {
+                    throw new ChatStoppedException(session.id);
+                }
 
-            return new ChatResult(session.id, text, System.currentTimeMillis() - started, session.sandboxId());
+                String text = answer == null || answer.getText() == null ? "" : answer.getText();
+                session.history.addLast(new UserMessage(message));
+                session.history.addLast(new AssistantMessage(text));
+                compressHistory(session);
+                session.lastUsedAt = Instant.now();
+
+                return new ChatResult(session.id, text, System.currentTimeMillis() - started, session.sandboxId());
+            }
+            finally {
+                endTurn(session.id, control);
+            }
         }
     }
 
@@ -167,34 +183,49 @@ public class SandboxAgentService {
         evictIfTooManySessions();
 
         synchronized (session.lock) {
+            TurnControl control = beginTurn(session.id);
             long started = System.currentTimeMillis();
-            List<Message> messages = promptMessages(session, message);
-
-            handler.onSession(session.id);
-
-            StringBuilder answer = new StringBuilder();
-            Set<String> announcedToolCalls = new HashSet<>();
             try {
-                for (NodeOutput output : session.agent.stream(messages).toIterable()) {
-                    if (!(output instanceof StreamingOutput<?> streaming)) {
-                        continue;
+                List<Message> messages = promptMessages(session, message);
+
+                handler.onSession(session.id);
+
+                StringBuilder answer = new StringBuilder();
+                Set<String> announcedToolCalls = new HashSet<>();
+                try {
+                    for (NodeOutput output : session.agent.stream(messages).toIterable()) {
+                        if (control.isStopped()) {
+                            throw new ChatStoppedException(session.id);
+                        }
+                        if (!(output instanceof StreamingOutput<?> streaming)) {
+                            continue;
+                        }
+                        handleStreamingOutput(streaming, answer, announcedToolCalls, handler);
                     }
-                    handleStreamingOutput(streaming, answer, announcedToolCalls, handler);
                 }
-            }
-            catch (Exception ex) {
-                throw new IllegalStateException("智能体执行失败: " + rootMessage(ex), ex);
-            }
+                catch (Exception ex) {
+                    if (control.isStopped()) {
+                        throw new ChatStoppedException(session.id);
+                    }
+                    throw new IllegalStateException("智能体执行失败: " + rootMessage(ex), ex);
+                }
+                if (control.isStopped()) {
+                    throw new ChatStoppedException(session.id);
+                }
 
-            String text = answer.toString();
-            session.history.addLast(new UserMessage(message));
-            session.history.addLast(new AssistantMessage(text));
-            compressHistory(session);
-            session.lastUsedAt = Instant.now();
+                String text = answer.toString();
+                session.history.addLast(new UserMessage(message));
+                session.history.addLast(new AssistantMessage(text));
+                compressHistory(session);
+                session.lastUsedAt = Instant.now();
 
-            ChatResult result = new ChatResult(session.id, text, System.currentTimeMillis() - started,
-                    session.sandboxId());
-            handler.onDone(result, listFiles(session));
+                ChatResult result = new ChatResult(session.id, text, System.currentTimeMillis() - started,
+                        session.sandboxId());
+                handler.onDone(result, listFiles(session));
+            }
+            finally {
+                endTurn(session.id, control);
+            }
         }
     }
 
@@ -267,7 +298,22 @@ public class SandboxAgentService {
                 .toList();
     }
 
+    /**
+     * Request the currently running turn of a session to stop. Returns false
+     * when no turn is active.
+     */
+    public boolean stop(String sessionId) {
+        TurnControl control = sessionId == null ? null : activeTurns.get(sessionId);
+        if (control == null) {
+            return false;
+        }
+        control.stop();
+        log.info("Stop requested for session {}", sessionId);
+        return true;
+    }
+
     public boolean close(String sessionId) {
+        stop(sessionId);
         Session session = sessions.remove(sessionId);
         if (session == null) {
             return false;
@@ -375,6 +421,16 @@ public class SandboxAgentService {
         while (session.history.size() > max) {
             session.history.removeFirst();
         }
+    }
+
+    private TurnControl beginTurn(String sessionId) {
+        TurnControl control = new TurnControl(Thread.currentThread());
+        activeTurns.put(sessionId, control);
+        return control;
+    }
+
+    private void endTurn(String sessionId, TurnControl control) {
+        activeTurns.remove(sessionId, control);
     }
 
     /**
@@ -611,6 +667,26 @@ public class SandboxAgentService {
             current = current.getCause();
         }
         return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
+    }
+
+    private static final class TurnControl {
+
+        private final Thread thread;
+
+        private final AtomicBoolean stopped = new AtomicBoolean();
+
+        private TurnControl(Thread thread) {
+            this.thread = thread;
+        }
+
+        private void stop() {
+            stopped.set(true);
+            thread.interrupt();
+        }
+
+        private boolean isStopped() {
+            return stopped.get();
+        }
     }
 
     private static final class Session {

@@ -167,6 +167,7 @@
             <div class="messages" id="messages"></div>
             <div class="composer">
                 <textarea id="input" rows="1" placeholder="告诉智能体要做什么，例如：用 HTML 写一个待办清单页面，保存为 index.html"></textarea>
+                <button class="ghost" id="stop" disabled>停止</button>
                 <button class="primary" id="send">发送</button>
             </div>
             <div class="examples">
@@ -207,6 +208,7 @@
                     <li>代码在独立的 Docker 沙箱容器中执行，不会碰到宿主机文件。</li>
                     <li>智能体生成的 HTML 会在「工作区」出现，点「运行」即可在弹窗里预览。</li>
                     <li>同一 Session 会在多轮对话中保持上下文与容器，空闲 30 分钟后回收。</li>
+                    <li>生成过程中可点「停止」中止本轮；已执行的工具不会回滚。</li>
                 </ul>
             </div>
         </aside>
@@ -229,7 +231,7 @@
 </div>
 
 <script>
-    const state = { sessionId: null, busy: false, files: [] };
+    const state = { sessionId: null, busy: false, files: [], abort: null };
     const el = (id) => document.getElementById(id);
     const messagesEl = el('messages');
     const STORAGE_KEY = 'spring-ai-sandbox.sessionId';
@@ -448,6 +450,23 @@
                 clearTimeout(renderTimer);
                 wrap.classList.add('error');
                 bubble.innerHTML = escapeHtml(text);
+            },
+            stopped() {
+                if (finished) return;
+                finished = true;
+                clearTimeout(renderTimer);
+                pendingTools.forEach((items) => {
+                    items.forEach((item) => {
+                        item.classList.remove('running');
+                        item.classList.add('done');
+                        const textEl = item.querySelector('.activity-text');
+                        if (textEl) textEl.append(' 已停止');
+                    });
+                });
+                pendingTools.clear();
+                paint(false);
+                metaEl.textContent = '已停止';
+                messagesEl.scrollTop = messagesEl.scrollHeight;
             }
         };
     }
@@ -455,6 +474,7 @@
     function setBusy(value) {
         state.busy = value;
         el('send').disabled = value;
+        el('stop').disabled = !value;
         el('warmup').disabled = value;
         el('reset').disabled = value;
         el('send').textContent = value ? '生成中…' : '发送';
@@ -579,22 +599,40 @@
         el('input').value = '';
         addMessage('user', message);
         setBusy(true);
+        state.abort = new AbortController();
         const view = createStreamingView();
         try {
             await streamChat(message, view);
         } catch (err) {
-            view.fail('网络错误：' + err.message);
+            if (err && err.name === 'AbortError') {
+                view.stopped();
+            } else {
+                view.fail('网络错误：' + err.message);
+            }
         } finally {
+            state.abort = null;
             setBusy(false);
             loadStatus();
         }
+    }
+
+    async function stopChat() {
+        if (!state.busy) return;
+        const sid = state.sessionId;
+        try {
+            if (sid) {
+                await fetch('/api/sessions/' + encodeURIComponent(sid) + '/stop', { method: 'POST' });
+            }
+        } catch (err) { /* ignore */ }
+        if (state.abort) state.abort.abort();
     }
 
     async function streamChat(message, view) {
         const res = await fetch('/api/chat/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
-            body: JSON.stringify({ sessionId: state.sessionId, message })
+            body: JSON.stringify({ sessionId: state.sessionId, message }),
+            signal: state.abort ? state.abort.signal : undefined
         });
         if (!res.ok || !res.body) {
             const data = await res.json().catch(() => ({}));
@@ -635,6 +673,9 @@
                 state.files = payload.files || [];
                 renderFiles();
                 view.finish(payload);
+            } else if (event === 'stopped') {
+                done = true;
+                view.stopped();
             } else if (event === 'error') {
                 done = true;
                 view.fail((payload.error || '执行失败') + (payload.detail ? '：' + payload.detail : ''));
@@ -699,6 +740,7 @@
     }
 
     el('send').addEventListener('click', () => send());
+    el('stop').addEventListener('click', stopChat);
     el('warmup').addEventListener('click', warmup);
     el('reset').addEventListener('click', reset);
     el('refreshFiles').addEventListener('click', loadFiles);

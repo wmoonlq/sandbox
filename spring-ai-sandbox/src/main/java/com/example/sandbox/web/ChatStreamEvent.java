@@ -28,6 +28,9 @@ public final class ChatStreamEvent {
             List<WorkspaceFile> files) {
     }
 
+    public record Stopped(String sessionId) {
+    }
+
     public record Error(String error, String detail) {
     }
 }

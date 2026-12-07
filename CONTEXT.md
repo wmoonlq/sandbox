@@ -99,6 +99,14 @@ mvn spring-boot:run
 - 危险命令：默认拦截 format/diskpart/shutdown/wsl --unregister/rm -rf //docker prune/docker compose down -v/git clean -x/git reset --hard；`allow-destructive=true` 放行
 - 注意：拥有当前用户权限，无逐次确认弹窗，不是安全沙箱
 
+## 4.6 手动停止对话（代码新增）
+
+- 前端：生成中「发送」旁出现「停止」按钮；点击后调用 `POST /api/sessions/{id}/stop` 并中止 SSE 连接
+- 后端：`SandboxAgentService.stop(sessionId)` 标记取消并中断当前轮次线程；流式循环在每个事件前检查取消标记
+- SSE：收到 `event: stopped`（`ChatStreamEvent.Stopped`），前端把气泡标记为「已停止」
+- 同步接口：`/api/chat` 被停止时返回 409「对话已停止」
+- 边界：已执行的工具/命令不会回滚；被停止的轮次不会写入会话历史
+
 ## 5. 验证记录（2026-12-08）
 
 | 项 | 结果 |
