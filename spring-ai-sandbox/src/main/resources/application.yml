@@ -43,6 +43,12 @@ app:
     docker-uri: ${SANDBOX_DOCKER_URI:}
     container-prefix: spring-ai-sandbox-
     mount-dir: sessions_mount_dir
+    # Extra host directories mounted into the sandbox container.
+    # mode: ro (read-only) or rw (read-write, use with care)
+    extra-mounts:
+      - host: E:/AICoding
+        container: /host/AICoding
+        mode: ro
     port-range-start: 49152
     port-range-end: 59152
     max-sessions: 4

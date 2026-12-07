@@ -116,6 +116,20 @@ docker info --format '{{.ServerVersion}}'
 
 注意：`host_shell` 拥有当前用户权限，且没有逐次确认弹窗；危险命令默认被正则拦截，但这不是安全沙箱。
 
+## 4.4 沙箱额外挂载（extra-mounts）
+
+默认把宿主机 `E:/AICoding` 只读挂载到沙箱容器 `/host/AICoding`，可在 `application.yml` 配置多个：
+
+| 配置 | 说明 |
+|---|---|
+| `app.sandbox.extra-mounts[].host` | 宿主机路径，必须用 Windows 形式（如 `E:/AICoding`）；`/run/desktop/...` 会被 AgentScope 按 Windows 相对路径解析后跳过 |
+| `app.sandbox.extra-mounts[].container` | 容器内绝对路径（如 `/host/AICoding`） |
+| `app.sandbox.extra-mounts[].mode` | `ro`（默认，只读）/ `rw`（可写） |
+
+> 已知小问题：docker-java 3.7 在关闭带 Windows bind 的容器时会打一条 `Failed to get container status ... Error parsing Bind 'E:/...'` 的 ERROR，容器仍会正常停止并删除，可忽略。
+
+注意：`rw` 会让沙箱子 agent 直接修改宿主机目录；不需要时删掉该配置。挂载只对沙箱容器可见，主 agent 仍走 `host_shell` / MCP。
+
 ## 5. 启动
 
 ```powershell

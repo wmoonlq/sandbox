@@ -379,13 +379,36 @@ public class SandboxAgentService {
     private Session createSession(String sessionId) {
         log.info("Creating sandbox agent session {}", sessionId);
 
-        LocalFileSystemConfig fileSystemConfig = LocalFileSystemConfig.builder()
-                .mountDir(properties.getMountDir())
-                .build();
+        LocalFileSystemConfig.Builder fsBuilder = LocalFileSystemConfig.builder()
+                .mountDir(properties.getMountDir());
+        StringBuilder mountsHint = new StringBuilder();
+        for (SandboxProperties.Mount mount : properties.getExtraMounts()) {
+            if (mount == null || mount.getHost() == null || mount.getHost().isBlank()
+                    || mount.getContainer() == null || mount.getContainer().isBlank()) {
+                continue;
+            }
+            String host = mount.getHost().trim();
+            String container = mount.getContainer().trim();
+            if (!container.startsWith("/")) {
+                log.warn("Ignoring extra mount with non-absolute container path: {}", container);
+                continue;
+            }
+            String mode = "rw".equalsIgnoreCase(mount.getMode()) ? "rw" : "ro";
+            if ("rw".equals(mode)) {
+                fsBuilder.addNonCopyMount(host, container);
+            }
+            else {
+                fsBuilder.addReadonlyMount(host, container);
+            }
+            mountsHint.append("- ").append(container).append(" (").append(mode).append(") <- ").append(host)
+                    .append('\n');
+            log.info("Extra sandbox mount: {} -> {} ({})", host, container, mode);
+        }
+        LocalFileSystemConfig fileSystemConfig = fsBuilder.build();
         BaseSandbox sandbox = new BaseSandbox(sandboxService, properties.getUserId(), sessionId, fileSystemConfig);
 
         // Dedicated sub-agent that only operates the sandbox (Python / Shell).
-        SandboxWorkerAgent worker = new SandboxWorkerAgent(sandbox, chatModel);
+        SandboxWorkerAgent worker = new SandboxWorkerAgent(sandbox, chatModel, mountsHint.toString());
 
         List<ToolCallback> tools = new ArrayList<>();
         tools.addAll(List.of(MethodToolCallbackProvider.builder()

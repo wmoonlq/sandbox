@@ -34,14 +34,23 @@ public class SandboxWorkerAgent {
 
     private final ReactAgent agent;
 
-    public SandboxWorkerAgent(BaseSandbox sandbox, ChatModel chatModel) {
+    public SandboxWorkerAgent(BaseSandbox sandbox, ChatModel chatModel, String extraMountsHint) {
+        String instruction = INSTRUCTION;
+        if (extraMountsHint != null && !extraMountsHint.isBlank()) {
+            instruction += """
+
+                    额外挂载（宿主机目录映射到容器内，标注 ro 为只读、rw 为可写）：
+                    """ + extraMountsHint + """
+                    需要访问宿主机其他目录时，优先使用这些挂载；不要访问未挂载的路径。
+                    """;
+        }
         List<ToolCallback> tools = List.of(
                 ToolkitInit.RunPythonCodeTool(sandbox),
                 ToolkitInit.RunShellCommandTool(sandbox));
         this.agent = ReactAgent.builder()
                 .name("sandbox-worker")
                 .description("在 Docker 沙箱容器中执行 Python / Shell 任务")
-                .instruction(INSTRUCTION)
+                .instruction(instruction)
                 .model(chatModel)
                 .tools(tools)
                 .build();

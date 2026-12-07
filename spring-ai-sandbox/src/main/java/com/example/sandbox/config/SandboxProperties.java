@@ -1,6 +1,8 @@
 package com.example.sandbox.config;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -57,6 +59,56 @@ public class SandboxProperties {
 
     /** Upper bound of the generated memory summary, in characters. */
     private int summaryMaxChars = 600;
+
+    /**
+     * Extra host directories mounted into the sandbox container.
+     * mode=ro uses a read-only bind; mode=rw uses a read-write bind.
+     */
+    private List<Mount> extraMounts = new ArrayList<>();
+
+    public List<Mount> getExtraMounts() {
+        return extraMounts;
+    }
+
+    public void setExtraMounts(List<Mount> extraMounts) {
+        this.extraMounts = extraMounts;
+    }
+
+    public static class Mount {
+
+        /** Host path, e.g. {@code E:/AICoding}. */
+        private String host;
+
+        /** Absolute path inside the container, e.g. {@code /host/AICoding}. */
+        private String container;
+
+        /** {@code ro} (default) or {@code rw}. */
+        private String mode = "ro";
+
+        public String getHost() {
+            return host;
+        }
+
+        public void setHost(String host) {
+            this.host = host;
+        }
+
+        public String getContainer() {
+            return container;
+        }
+
+        public void setContainer(String container) {
+            this.container = container;
+        }
+
+        public String getMode() {
+            return mode;
+        }
+
+        public void setMode(String mode) {
+            this.mode = mode;
+        }
+    }
 
     public String getUserId() {
         return userId;

@@ -129,6 +129,16 @@ mvn spring-boot:run
 - 代码块带语言标签和「复制」按钮；表格支持横向滚动
 - 兼容模型常见的畸形表格（`||` 开头、列数不齐）
 
+## 4.10 沙箱额外挂载（代码新增）
+
+- `LocalFileSystemConfig` 支持 `addReadonlyMount(host, container)` / `addNonCopyMount(host, container)`
+- 配置项 `app.sandbox.extra-mounts`：`host` / `container` / `mode`（ro/rw）
+- 默认 `E:/AICoding` → `/host/AICoding`（ro），只对沙箱容器可见
+- host 必须写 Windows 路径（`E:/AICoding`）；`/run/desktop/...` 会被 AgentScope 当成 Windows 相对路径跳过
+- 已知小问题：docker-java 3.7 关闭带 Windows bind 的容器时会打一条 Bind 解析 ERROR，容器仍正常删除
+- 子 agent instruction 会附带挂载清单，提示优先使用这些路径
+- `rw` 等于把宿主机目录写权限交给沙箱，按需开启
+
 ## 5. 验证记录（2026-12-08）
 
 | 项 | 结果 |
