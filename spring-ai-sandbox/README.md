@@ -86,10 +86,10 @@ docker info --format '{{.ServerVersion}}'
 通过 Spring AI MCP Client 启动官方 `@modelcontextprotocol/server-filesystem` 子进程，把宿主机文件以 `filesystem_*` 工具暴露给 Agent：
 
 - 默认根目录 `E:/AICoding`，可用环境变量 `HOST_FS_ROOT` 覆盖；
-- 默认带 `--read-only`，只注册读文件/列目录/搜索类工具，写工具不会出现在工具列表里；
+- 只读由应用侧白名单保证：`SandboxAgentService` 只注册读文件/列目录/搜索类工具（发布版 MCP 服务器尚不支持 `--read-only`，不能依赖服务端开关）；
 - 连接参数见 `application.yml` 的 `spring.ai.mcp.client.stdio.connections.filesystem`；
 - 前提：本机装有 Node.js（`npx` 可用），首次启动会自动下载 MCP 服务器包；
-- 去掉 `--read-only` 即变为可写模式（模型将获得该目录下的写权限，风险自负）。
+- 要开放写入，需修改 `SandboxAgentService` 中 `HOST_FS_READ_TOOLS` 白名单（模型将获得该目录下的写权限，风险自负）。
 
 ## 5. 启动
 

@@ -71,6 +71,11 @@ public class SandboxAgentService {
     private static final Set<String> IGNORED_DIRS = Set.of("__pycache__", ".ipynb_checkpoints", "node_modules",
             "venv", ".venv", ".cache");
 
+    /** Read-only host filesystem MCP tools that may be exposed to the agent. */
+    private static final Set<String> HOST_FS_READ_TOOLS = Set.of("read_file", "read_text_file", "read_media_file",
+            "read_multiple_files", "list_directory", "list_directory_with_sizes", "directory_tree", "search_files",
+            "get_file_info", "list_allowed_directories");
+
     private static final String INSTRUCTION = """
             - 另外还有一组 filesystem_* 工具，可直接读取宿主机上的文件（默认只读，只允许访问配置的 HOST_FS_ROOT 目录）。
               用户询问宿主机文件、日志、配置或 /workspace 之外的内容时，优先用这些工具读取；不要用 Python/Shell 去猜测宿主机路径。
@@ -306,8 +311,15 @@ public class SandboxAgentService {
         mcpToolCallbackProvider.ifAvailable(provider -> {
             try {
                 ToolCallback[] callbacks = provider.getToolCallbacks();
-                tools.addAll(List.of(callbacks));
-                log.info("Registered {} host filesystem MCP tool(s)", callbacks.length);
+                // The published filesystem MCP server version ignores --read-only,
+                // so enforce read-only here: only read/list/search tools are exposed.
+                List<ToolCallback> readOnly = List.of(callbacks)
+                        .stream()
+                        .filter(callback -> isReadOnlyHostTool(callback.getToolDefinition().name()))
+                        .toList();
+                tools.addAll(readOnly);
+                log.info("Registered {} read-only host filesystem MCP tool(s), {} write tool(s) filtered out",
+                        readOnly.size(), callbacks.length - readOnly.size());
             }
             catch (Exception ex) {
                 log.warn("Host filesystem MCP tools unavailable: {}", ex.getMessage());
@@ -390,6 +402,22 @@ public class SandboxAgentService {
         for (ToolResponseMessage.ToolResponse response : toolMessage.getResponses()) {
             handler.onToolResult(response.name(), truncate(response.responseData(), TOOL_PREVIEW_LIMIT));
         }
+    }
+
+    /**
+     * Tool names may be prefixed by the MCP client (e.g. {@code filesystem_read_file}),
+     * so match on the suffix as well as the exact name.
+     */
+    private static boolean isReadOnlyHostTool(String name) {
+        if (name == null) {
+            return false;
+        }
+        for (String tool : HOST_FS_READ_TOOLS) {
+            if (name.equals(tool) || name.endsWith("_" + tool)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String truncate(String text, int limit) {

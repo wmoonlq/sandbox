@@ -30,8 +30,8 @@ spring:
                 - npx
                 - "-y"
                 - "@modelcontextprotocol/server-filesystem"
-                # read-only: only read/list/search tools are exposed
-                - "--read-only"
+                # Read-only is enforced in SandboxAgentService (tool whitelist):
+                # the published server version does not support --read-only yet.
                 # allowed root on the host, override with HOST_FS_ROOT
                 - "${HOST_FS_ROOT:E:/AICoding}"
 
